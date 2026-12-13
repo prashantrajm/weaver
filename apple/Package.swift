@@ -65,7 +65,7 @@ let package = Package(
         ),
         .testTarget(
             name: "WeaverCoreTests",
-            dependencies: ["WeaverCore"],
+            dependencies: ["WeaverCore", "InspectorKit"],
             path: "tests/WeaverCoreTests"
         ),
     ]
