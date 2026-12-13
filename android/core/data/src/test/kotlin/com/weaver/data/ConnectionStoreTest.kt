@@ -36,6 +36,20 @@ class ConnectionStoreTest {
         }
     }
 
+    @Test fun burstWritesPreserveLatestSnapshotForEveryId() = runBlocking {
+        open().use { store ->
+            store.record("burst") { writer ->
+                repeat(1000) { index ->
+                    writer.offer(initial.copy(id = index % 200L, bytesReceived = index.toLong()))
+                }
+                assertEquals(0L, writer.droppedCount.value)
+            }
+            val rows = store.observe("burst").first()
+            assertEquals(200, rows.size)
+            assertEquals((999L downTo 800L).toList(), rows.map { it.bytesReceived })
+        }
+    }
+
     @Test fun sessionsIsolateIdsAndClearing() = runBlocking {
         open().use { store ->
             val unknown = initial.copy(owner = null, serverName = null, transport = Transport.UDP)
