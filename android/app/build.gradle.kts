@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose)
+    alias(libs.plugins.serialization)
 }
 
 android {
@@ -57,4 +58,11 @@ dependencies {
     implementation(libs.adaptive.layout)
     implementation(libs.adaptive.navigation)
     implementation(libs.activity.compose)
+    implementation(libs.compose.navigation.suite)
+    implementation(libs.compose.icons)
+    implementation(libs.navigation3.runtime)
+    implementation(libs.navigation3.ui)
+    implementation(libs.adaptive.navigation3)
+    implementation(libs.lifecycle.viewmodel.compose)
+    implementation(libs.lifecycle.viewmodel.navigation3)
 }
