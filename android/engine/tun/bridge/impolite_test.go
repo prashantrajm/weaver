@@ -281,3 +281,17 @@ func TestHTTP1ChunkedBodiesKeepTheirTrailers(t *testing.T) {
 		t.Fatalf("captured %q total %d", captured, total)
 	}
 }
+
+func TestStoppingReleasesRequestsWaitingOnTheServer(t *testing.T) {
+	release := make(chan struct{})
+	upstream := tlsServer(t, false, func(w http.ResponseWriter, r *http.Request) { <-release })
+	t.Cleanup(func() { close(release) }) // runs before the server's Close
+	h := newHarness(t, upstream, true)
+	conn := h.tlsClient("http/1.1")
+	fmt.Fprint(conn, "GET /long-poll HTTP/1.1\r\nHost: example.com\r\n\r\n")
+	for len(h.rec.heads()) == 0 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	h.cancel()
+	h.wait()
+}

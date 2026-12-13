@@ -518,3 +518,17 @@ func TestTLSWithoutALPNOffPort443PassesThrough(t *testing.T) {
 		t.Fatalf("label %d", h.rec.label())
 	}
 }
+
+func TestHandshakeLabelUsesGoAlertNames(t *testing.T) {
+	for alert, want := range map[string]int{
+		"unknown certificate authority": LabelCARejected,
+		"bad certificate":               LabelCARejected,
+		"unknown certificate":           LabelCARejected, // 46, sent by Android apps
+		"handshake failure":             LabelProtocolError,
+	} {
+		err := &net.OpError{Op: "remote error", Err: fmt.Errorf("tls: %s", alert)}
+		if got := handshakeLabel(err); got != want {
+			t.Errorf("%s: got %d want %d (%v)", alert, got, want, err)
+		}
+	}
+}

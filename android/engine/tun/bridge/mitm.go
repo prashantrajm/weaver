@@ -188,6 +188,8 @@ func (s *session) interceptTLS(m *interceptor, client net.Conn, dst string, hell
 		return false, nil
 	}
 	defer upstream.Close()
+	// Stopping capture must not wait for a server that is slow to answer.
+	defer context.AfterFunc(s.ctx, func() { raw.Close() })()
 	negotiated := upstream.ConnectionState().NegotiatedProtocol
 	var serve []string
 	switch {
@@ -253,7 +255,9 @@ func (c *readCounter) Read(p []byte) (int, error) {
 // handshakeLabel separates CA rejection from Weaver's own protocol failures.
 func handshakeLabel(err error) int {
 	text := err.Error()
-	for _, alert := range []string{"unknown certificate authority", "bad certificate", "certificate unknown"} {
+	// Go's names for alerts 48, 42 and 46. Android apps that do not trust
+	// user CAs send 46 (certificate_unknown).
+	for _, alert := range []string{"unknown certificate authority", "bad certificate", "unknown certificate"} {
 		if strings.Contains(text, "remote error: tls: "+alert) {
 			return LabelCARejected
 		}
@@ -268,6 +272,8 @@ func (s *session) interceptHTTP(client net.Conn, dst string) error {
 		return err
 	}
 	defer upstream.Close()
+	// Stopping capture must not wait for a server that is slow to answer.
+	defer context.AfterFunc(s.ctx, func() { upstream.Close() })()
 	s.e.listener.Classified(s.id, "", "", LabelHTTP)
 	host, _, _ := net.SplitHostPort(dst)
 	s.host = host
