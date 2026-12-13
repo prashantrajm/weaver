@@ -2,9 +2,11 @@ package com.weaver.model
 
 enum class Transport { TCP, UDP }
 
+/** The slice of an [Exchange] that lists and filters need, without bodies or request headers. */
 data class ExchangeHint(
     val id: Long, val connectionId: Long, val method: String, val url: String,
     val status: Int?, val responseHeaders: String?,
+    val startedAtMillis: Long = 0, val responseBytes: Long = 0,
 )
 
 data class Endpoint(val address: String, val port: Int) {

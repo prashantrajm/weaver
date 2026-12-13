@@ -71,6 +71,9 @@ internal interface Connections {
     @Query("SELECT * FROM connections WHERE session = :session ORDER BY startedAtMillis DESC, id DESC LIMIT :limit")
     fun observe(session: String, limit: Int): Flow<List<StoredConnection>>
 
+    @Query("SELECT * FROM connections WHERE session = :session AND id = :id")
+    fun observeOne(session: String, id: Long): Flow<StoredConnection?>
+
     @Query("DELETE FROM connections WHERE session = :session")
     suspend fun clear(session: String)
 }
@@ -109,6 +112,14 @@ class ConnectionStore private constructor(
             .flowOn(Dispatchers.Default)
 
     suspend fun exchange(session: String, id: Long) = db.exchanges().one(session, id)?.snapshot()
+
+    /** One exchange as it updates. Emits null once it is deleted. */
+    fun observeExchange(session: String, id: Long): Flow<Exchange?> =
+        db.exchanges().observeOne(session, id).map { it?.snapshot() }.distinctUntilChanged().flowOn(Dispatchers.Default)
+
+    /** One connection as it updates, including connections outside the live window. */
+    fun observeConnection(session: String, id: Long): Flow<Connection?> =
+        db.connections().observeOne(session, id).map { it?.snapshot() }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     suspend fun forEachExchange(session: String, visit: (Exchange) -> Unit) = whileIdle {
         var after = Long.MIN_VALUE
