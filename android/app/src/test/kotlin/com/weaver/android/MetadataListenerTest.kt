@@ -63,6 +63,8 @@ class MetadataListenerTest {
             assertEquals("h2", rejected.alpn)
             assertEquals(ConnectionLabel.PASSTHROUGH, rows.getValue("192.0.2.6").label)
             assertEquals(null, rows.getValue("192.0.2.6").serverName)
+            assertEquals(ConnectionLabel.QUIC_BLOCKED, engineLabel(bridge.Bridge.LabelQUICBlocked))
+            assertEquals(ConnectionLabel.FAILED, engineLabel(bridge.Bridge.LabelUpstreamTLSFailed))
         }
     }
 

@@ -272,6 +272,12 @@ func (e *Engine) accept(tuple stack.TransportEndpointID, local net.Conn, datagra
 		if ctx.Err() != nil || !dst.Addr().IsGlobalUnicast() || dst.Port() == 0 {
 			return
 		}
+		if e.mitm.Load() != nil && datagram && dst.Port() == 443 {
+			e.listener.Classified(id, "", "", LabelQUICBlocked)
+			failed = false
+			blackhole(ctx, local, &stats, quicIdle)
+			return
+		}
 		if m := e.mitm.Load(); m != nil && !datagram {
 			var handled bool
 			local, handled, failed = e.intercept(ctx, id, m, local, dst.String(), &stats)
@@ -285,7 +291,11 @@ func (e *Engine) accept(tuple stack.TransportEndpointID, local net.Conn, datagra
 		}
 		defer remote.Close()
 		if datagram && dst.Port() == 53 {
-			remote = &dnsConn{Conn: remote, names: names}
+			dns := &dnsConn{Conn: remote, names: names}
+			if e.mitm.Load() != nil {
+				dns.reply = local.Write
+			}
+			remote = dns
 		}
 		failed = relay(ctx, local, remote, datagram, &stats, func() {
 			e.listener.Progress(id, stats.sent.Load(), stats.received.Load(), false, false)

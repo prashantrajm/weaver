@@ -323,6 +323,7 @@ private fun ConnectionLabel.title() = when (this) {
     ConnectionLabel.PROTOCOL_ERROR -> stringResource(R.string.protocol_error)
     ConnectionLabel.UPSTREAM_CERT_INVALID -> stringResource(R.string.invalid_cert)
     ConnectionLabel.FAILED -> stringResource(R.string.failed)
+    ConnectionLabel.QUIC_BLOCKED -> stringResource(R.string.quic_blocked)
 }
 
 private fun FailureDetail.explanation() = when (this) {

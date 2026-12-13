@@ -301,5 +301,6 @@ internal fun engineLabel(value: Long): ConnectionLabel? = when (value) {
     bridge.Bridge.LabelProtocolError -> ConnectionLabel.PROTOCOL_ERROR
     bridge.Bridge.LabelUpstreamCertInvalid -> ConnectionLabel.UPSTREAM_CERT_INVALID
     bridge.Bridge.LabelUpstreamTLSFailed -> ConnectionLabel.FAILED
+    bridge.Bridge.LabelQUICBlocked -> ConnectionLabel.QUIC_BLOCKED
     else -> null
 }

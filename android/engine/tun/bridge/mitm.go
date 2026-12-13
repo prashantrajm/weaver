@@ -28,7 +28,25 @@ const (
 	LabelProtocolError       = 6
 	LabelUpstreamCertInvalid = 7
 	LabelUpstreamTLSFailed   = 8
+	LabelQUICBlocked         = 9
 )
+
+// quicIdle bounds a blocked QUIC flow. Clients fall back to TCP well before this.
+var quicIdle = 30 * time.Second
+
+// blackhole absorbs datagrams without answering until the flow goes quiet.
+// Keeping one endpoint open stops every retry from opening another row.
+func blackhole(ctx context.Context, local net.Conn, stats *counters, idle time.Duration) {
+	buf := make([]byte, 65535)
+	for ctx.Err() == nil {
+		local.SetReadDeadline(time.Now().Add(idle))
+		n, err := local.Read(buf)
+		stats.sent.Add(int64(n))
+		if err != nil {
+			return
+		}
+	}
+}
 
 const (
 	bodyCaptureLimit = 1 << 20

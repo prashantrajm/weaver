@@ -203,8 +203,10 @@ class WeaverInspectorTest {
         compose.onNodeWithText(text(R.string.consent_body_decrypt)).assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
 
-        compose.onNodeWithText("Setup").performClick()
-        toggle().performScrollTo().performClick()
+        openSetupAndAwait(R.string.export_action)
+        toggle().performScrollTo().assertIsOn().performClick()
+        compose.waitForIdle()
+        toggle().assertIsOff()
         org.junit.Assert.assertFalse(container.decryption.enabled.value)
     }
 

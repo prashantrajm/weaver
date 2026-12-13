@@ -27,7 +27,7 @@ private val Connection.failureDetail: FailureDetail?
         ConnectionLabel.PROTOCOL_ERROR -> FailureDetail.PROTOCOL_ERROR
         ConnectionLabel.UPSTREAM_CERT_INVALID -> FailureDetail.INVALID_SERVER_CERTIFICATE
         ConnectionLabel.IN_PROGRESS, ConnectionLabel.HTTP,
-        ConnectionLabel.DECRYPTED, ConnectionLabel.PASSTHROUGH -> null
+        ConnectionLabel.DECRYPTED, ConnectionLabel.PASSTHROUGH, ConnectionLabel.QUIC_BLOCKED -> null
     }
 
 data class TrafficQuery(

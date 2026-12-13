@@ -20,6 +20,8 @@ data class Owner(val uid: Int, val packageName: String? = null) {
 enum class ConnectionLabel {
     IN_PROGRESS, HTTP, DECRYPTED, PASSTHROUGH, CA_REJECTED, SUSPECTED_PINNING,
     PROTOCOL_ERROR, UPSTREAM_CERT_INVALID, FAILED,
+    /** UDP 443 held back while decrypting so the app falls back to TCP. */
+    QUIC_BLOCKED,
 }
 
 /** Immutable snapshot. Elapsed times use the same monotonic clock within a session. */

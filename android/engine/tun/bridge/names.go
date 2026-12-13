@@ -67,6 +67,37 @@ type dnsConn struct {
 	names   *nameCache
 	mu      sync.Mutex
 	pending map[uint16]dnsmessage.Question
+	// While decrypting, HTTPS and SVCB queries get an empty answer from Weaver
+	// so clients do not learn HTTP/3 or ECH configurations. reply writes to the app.
+	reply func([]byte) (int, error)
+}
+
+// emptyAnswer returns a NOERROR response with no records for an HTTPS or SVCB
+// query, or nil for anything else.
+func emptyAnswer(query []byte) []byte {
+	var p dnsmessage.Parser
+	h, err := p.Start(query)
+	if err != nil || h.Response || h.OpCode != 0 {
+		return nil
+	}
+	q, err := p.Question()
+	if err != nil || q.Class != dnsmessage.ClassINET || (q.Type != 64 && q.Type != 65) {
+		return nil
+	}
+	if _, err := p.Question(); err != dnsmessage.ErrSectionDone {
+		return nil
+	}
+	b := dnsmessage.NewBuilder(nil, dnsmessage.Header{
+		ID: h.ID, Response: true, RecursionDesired: h.RecursionDesired, RecursionAvailable: true,
+	})
+	if b.StartQuestions() != nil || b.Question(q) != nil {
+		return nil
+	}
+	out, err := b.Finish()
+	if err != nil {
+		return nil
+	}
+	return out
 }
 
 func question(data []byte) (dnsmessage.Parser, dnsmessage.Header, dnsmessage.Question, bool) {
@@ -84,6 +115,14 @@ func question(data []byte) (dnsmessage.Parser, dnsmessage.Header, dnsmessage.Que
 }
 
 func (d *dnsConn) Write(b []byte) (int, error) {
+	if d.reply != nil {
+		if answer := emptyAnswer(b); answer != nil {
+			if _, err := d.reply(answer); err != nil {
+				return 0, err
+			}
+			return len(b), nil
+		}
+	}
 	if _, h, q, ok := question(b); ok && !h.Response {
 		d.mu.Lock()
 		if d.pending == nil || len(d.pending) >= 64 {
