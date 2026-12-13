@@ -22,7 +22,10 @@ class WeaverApplication : Application() {
 }
 
 internal interface InspectorSession {
+    val startedAt: Flow<Long?> get() = kotlinx.coroutines.flow.flowOf(null)
     val records: Flow<List<Connection>>
+    val hints: Flow<List<com.weaver.model.ExchangeHint>> get() = kotlinx.coroutines.flow.flowOf(emptyList())
+    fun matches(input: String): Flow<Set<Long>> = kotlinx.coroutines.flow.flowOf(emptySet())
     suspend fun clear()
     fun exchanges(connectionId: Long): Flow<List<Exchange>> = kotlinx.coroutines.flow.flowOf(emptyList())
     suspend fun body(exchange: Long, response: Boolean): ByteArray? = null
@@ -59,10 +62,15 @@ internal class AppContainer(application: Application) {
 
     val live = object : InspectorSession {
         @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-        override val records = capture.phase
+        override val startedAt = capture.startedAt
+        private val limit = capture.phase
             .map { if (it == Phase.RUNNING || it == Phase.STARTING || it == Phase.STOPPING) LIVE_LIMIT else -1 }
             .distinctUntilChanged()
-            .flatMapLatest { limit -> store.observe(LIVE_SESSION, limit) }
+        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+        override val hints = limit.flatMapLatest { store.hints(LIVE_SESSION, it) }
+        override fun matches(input: String) = store.matches(LIVE_SESSION, input)
+        @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+        override val records = limit.flatMapLatest { limit -> store.observe(LIVE_SESSION, limit) }
             .flowOn(Dispatchers.IO)
 
         override suspend fun clear() = withContext(Dispatchers.IO) { store.clear(LIVE_SESSION) }

@@ -44,7 +44,7 @@
     <string name="capturing">Capturing connections</string>
     <string name="stop">Stop</string>
     <string name="vpn_notice">Local VPN active · Connection metadata only</string>
-    <string name="search">Search app, UID, domain or IP</string>
+    <string name="search">Search apps, hosts, URLs or headers</string>
     <string name="idle">Capture off</string>
     <string name="preview">Weaver records TCP and UDP connection metadata on this device. It leaves traffic encrypted and does not save message contents. Names are estimates from visible DNS replies. Private DNS, encrypted queries and shared addresses can leave only an IP.</string>
     <string name="start">Start</string>

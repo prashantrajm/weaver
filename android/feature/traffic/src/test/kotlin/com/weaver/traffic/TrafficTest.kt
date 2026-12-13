@@ -21,6 +21,22 @@ class TrafficTest {
     private val third = first.copy(id = 3, startedAtMillis = 200, serverName = "cdn.example")
     private val records = listOf(first, second, third)
 
+    @Test fun filtersAndSearchMustMatchTheSameExchange() {
+        val json = com.weaver.model.ExchangeHint(8, 1, "GET", "https://api.example/items", 404,
+            "Content-Type: application/problem+json; charset=utf-8")
+        val image = json.copy(id = 9, status = 503, responseHeaders = "Content-Type: image/png")
+        val hints = mapOf(1L to listOf(json, image))
+        fun matches(filter: Filter, hit: Long) =
+            records.traffic(TrafficQuery("needle", filter = filter), hints, setOf(hit)).isNotEmpty()
+        assertEquals(true, matches(Filter.JSON, 8))
+        assertEquals(false, matches(Filter.IMAGES, 8))
+        assertEquals(true, matches(Filter.IMAGES, 9))
+        assertEquals(false, matches(Filter.CLIENT_ERROR, 9))
+        assertEquals(true, matches(Filter.SERVER_ERROR, 9))
+        assertEquals(true, matches(Filter.HTTPS, 8))
+        assertEquals(false, matches(Filter.WS, 8))
+    }
+
     @Test fun appGroupsAndRowsUseNewestFirstOrder() {
         val groups = records.traffic(TrafficQuery())
         assertEquals(listOf("Unknown app", "example.reader"), groups.map { it.title })

@@ -1,6 +1,8 @@
 package com.weaver.android
 
 import androidx.activity.compose.BackHandler
+import androidx.core.graphics.drawable.toBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -106,6 +108,9 @@ internal fun InspectorScreen(
                     onClick = { if (active) stop() else disclosure = true },
                 ) { Text(stringResource(if (active) R.string.stop else R.string.start)) }
             }
+            if (phase == Phase.RUNNING) state.firstFlow?.let {
+                Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
             if (dropped > 0) Text(stringResource(R.string.dropped, dropped), color = MaterialTheme.colorScheme.error)
             HorizontalDivider()
             if (state.selected != null) {
@@ -176,15 +181,18 @@ internal fun InspectorScreen(
                 state.groups.forEach { group ->
                     item {
                         Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-                            Text(group.title, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
-                                style = MaterialTheme.typography.titleSmall)
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                if (query.groupBy == GroupBy.APP) AppIcon(group.title)
+                                Text(group.title, style = MaterialTheme.typography.titleSmall)
+                            }
                         }
                     }
                     items(group.rows, key = { it.id }) { row ->
                         ListItem(
                             content = { Text(if (query.groupBy == GroupBy.APP) row.domain else row.app) },
                             supportingContent = {
-                                Text(row.protocol)
+                                Text(row.summary ?: row.protocol, maxLines = 2)
                                 if (row.dnsHint) Text(stringResource(R.string.dns_match, row.remote))
                             },
                             trailingContent = { Text(row.label.title()) },
@@ -201,6 +209,17 @@ internal fun InspectorScreen(
             }
         }
     }
+}
+
+@Composable
+internal fun AppIcon(packageName: String) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val icon by produceState<android.graphics.Bitmap?>(null, packageName) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { context.packageManager.getApplicationIcon(packageName).toBitmap(80, 80) }.getOrNull()
+        }
+    }
+    icon?.let { androidx.compose.foundation.Image(it.asImageBitmap(), null, Modifier.size(28.dp)) }
 }
 
 internal fun Phase.title() = when (this) {
@@ -336,7 +355,10 @@ private fun Field(name: Int, value: String) {
 
 @Composable
 private fun Filter.title() = when (this) {
-    Filter.TCP, Filter.UDP -> name
+    Filter.HTTP, Filter.HTTPS, Filter.JSON, Filter.WS, Filter.TCP, Filter.UDP -> name
+    Filter.IMAGES -> "Images"
+    Filter.CLIENT_ERROR -> "4xx"
+    Filter.SERVER_ERROR -> "5xx"
     Filter.ALL -> stringResource(R.string.all)
     Filter.PASSTHROUGH -> stringResource(R.string.passthrough)
     Filter.FAILED -> stringResource(R.string.failed)

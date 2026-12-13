@@ -120,6 +120,14 @@ class ConnectionStore private constructor(
         }
     }
 
+    fun hints(session: String, limit: Int) = db.exchanges().hints(session, limit)
+
+    fun matches(session: String, input: String): Flow<Set<Long>> {
+        val expression = searchExpression(input)
+        if (expression.isBlank()) return kotlinx.coroutines.flow.flowOf(emptySet())
+        return db.exchanges().matches(session, expression).map { it.toSet() }.flowOn(Dispatchers.Default)
+    }
+
     fun search(session: String, input: String): Flow<List<Exchange>> {
         val expression = searchExpression(input)
         if (expression.isEmpty()) return kotlinx.coroutines.flow.flowOf(emptyList())

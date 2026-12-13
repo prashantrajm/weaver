@@ -58,6 +58,15 @@ internal interface Exchanges {
     """)
     fun search(session: String, expression: String): Flow<List<StoredExchange>>
 
+    @Query("""SELECT id, connectionId, method, url, status, responseHeaders FROM exchanges
+        WHERE session = :session AND connectionId IN (SELECT id FROM connections WHERE session = :session
+        ORDER BY startedAtMillis DESC, id DESC LIMIT :limit) ORDER BY id DESC""")
+    fun hints(session: String, limit: Int): Flow<List<com.weaver.model.ExchangeHint>>
+
+    @Query("""SELECT e.id FROM exchanges e JOIN exchange_search ON exchange_search.rowid = e.rowid
+        WHERE e.session = :session AND exchange_search MATCH :expression""")
+    fun matches(session: String, expression: String): Flow<List<Long>>
+
     @Query("SELECT * FROM exchanges WHERE session = :session AND id > :after ORDER BY id LIMIT 32")
     suspend fun page(session: String, after: Long): List<StoredExchange>
 

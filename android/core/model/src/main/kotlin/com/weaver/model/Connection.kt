@@ -2,6 +2,11 @@ package com.weaver.model
 
 enum class Transport { TCP, UDP }
 
+data class ExchangeHint(
+    val id: Long, val connectionId: Long, val method: String, val url: String,
+    val status: Int?, val responseHeaders: String?,
+)
+
 data class Endpoint(val address: String, val port: Int) {
     init {
         require(address.isNotBlank())

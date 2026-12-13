@@ -21,6 +21,7 @@ data class TrafficState(
     val query: TrafficQuery = TrafficQuery(),
     val groups: List<TrafficGroup> = emptyList(),
     val selected: TrafficRow? = null,
+    val firstFlow: String? = null,
     val hasRecords: Boolean = false,
     val loading: Boolean = true,
     val storageError: Boolean = false,
@@ -32,6 +33,9 @@ internal class TrafficViewModel(private val session: InspectorSession) : ViewMod
     private var records = emptyList<Connection>()
     private val mutableState = MutableStateFlow(TrafficState())
     val state = mutableState.asStateFlow()
+    private var hints = emptyMap<Long, List<com.weaver.model.ExchangeHint>>()
+    private var hits = emptySet<Long>()
+    private var searchJob: Job? = null
     private var observation: Job? = null
     private var exchangeObservation: Job? = null
 
@@ -43,16 +47,25 @@ internal class TrafficViewModel(private val session: InspectorSession) : ViewMod
         observation?.cancel()
         mutableState.value = state.value.copy(loading = true, storageError = false)
         observation = viewModelScope.launch {
-            session.records.catch {
+            kotlinx.coroutines.flow.combine(session.records, session.hints, session.startedAt) { rows, details, start ->
+                Triple(rows, details.groupBy { it.connectionId }, start)
+            }.catch {
                 mutableState.value = state.value.copy(loading = false, storageError = true, selected = null)
-            }.collect { rows ->
+            }.collect { (rows, details, start) ->
+                hints = details
                 records = rows
                 val previous = state.value
                 val selected = previous.selected?.let { row -> rows.find { it.id == row.id }?.toRow() }
                 mutableState.value = TrafficState(
                     query = previous.query,
-                    groups = rows.traffic(previous.query),
+                    groups = rows.traffic(previous.query, hints, hits),
                     selected = selected,
+                    firstFlow = when {
+                        start == null -> null
+                        rows.any { it.startedAtMillis >= start && it.label == com.weaver.model.ConnectionLabel.DECRYPTED && !details[it.id].isNullOrEmpty() } -> "HTTPS request decrypted"
+                        rows.any { it.startedAtMillis >= start } -> "Traffic detected"
+                        else -> "Waiting for traffic"
+                    },
                     hasRecords = rows.isNotEmpty(),
                     loading = false,
                     exchanges = if (selected != null) previous.exchanges else emptyList(),
@@ -77,7 +90,20 @@ internal class TrafficViewModel(private val session: InspectorSession) : ViewMod
     }
 
     fun update(query: TrafficQuery) {
-        mutableState.value = state.value.copy(query = query, groups = records.traffic(query), selected = null)
+        val changed = query.search != state.value.query.search
+        if (changed) {
+            searchJob?.cancel()
+            hits = emptySet()
+        }
+        mutableState.value = state.value.copy(query = query, groups = records.traffic(query, hints, hits), selected = null)
+        if (changed && query.search.isNotBlank()) searchJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(150)
+            session.matches(query.search).catch { emit(emptySet()) }.collect {
+                hits = it
+                val current = state.value
+                mutableState.value = current.copy(groups = records.traffic(current.query, hints, hits))
+            }
+        }
         observeExchanges(null)
     }
 

@@ -37,6 +37,7 @@ internal class CaptureStatus {
     @Volatile var reviewed = false
     val phase = MutableStateFlow(Phase.IDLE)
     val dropped = MutableStateFlow(0L)
+    val startedAt = MutableStateFlow<Long?>(null)
     val decrypting = MutableStateFlow(false)
 }
 
@@ -84,6 +85,7 @@ class CaptureVpnService : VpnService() {
             return START_NOT_STICKY
         }
         status.phase.value = Phase.STARTING
+        status.startedAt.value = System.currentTimeMillis()
         status.dropped.value = 0
         val health = if (BuildConfig.DEBUG) CaptureHealth(applicationContext) else null
         job = scope.launch {
