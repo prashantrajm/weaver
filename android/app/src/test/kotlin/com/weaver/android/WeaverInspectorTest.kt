@@ -94,6 +94,19 @@ class WeaverInspectorTest {
         }
     }
 
+    @Test fun failureExplanationIsScopedToTheSelectedConnection() {
+        seedHistory()
+        val explanation = compose.activity.getString(R.string.failure_no_transfer)
+        compose.onNodeWithText("forecast.example").performClick()
+        compose.onNodeWithText(explanation).assertIsDisplayed()
+        compose.onNodeWithText("Possible certificate pinning").assertDoesNotExist()
+        compose.onNodeWithText("Back to traffic").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("news")
+        compose.onNodeWithText("news.example").performClick()
+        compose.onNodeWithText(explanation).assertDoesNotExist()
+        compose.onNodeWithText("198.51.100.10:443").assertIsDisplayed()
+    }
+
     @Test fun inspectSampleAndReturnToSearch() {
         seedHistory()
         compose.onNodeWithText("By domain").performClick()

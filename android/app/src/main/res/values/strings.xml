@@ -82,4 +82,11 @@
     <string name="cert_absent">No matching certificate found in Android’s certificate store.</string>
     <string name="cert_unavailable">Weaver could not check Android’s certificate store.</string>
     <string name="cert_limit">This check cannot tell whether an app trusts the certificate.</string>
+    <string name="failure_no_transfer">Weaver recorded no data in either direction before the connection failed.</string>
+    <string name="failure_sent_only">Weaver recorded outgoing data but no reply before the connection failed.</string>
+    <string name="failure_received">Weaver recorded incoming data before the connection failed.</string>
+    <string name="failure_rejected">The app rejected the certificate. The reason is unknown.</string>
+    <string name="failure_possible_pinning">The app closed the connection after the TLS handshake. Certificate pinning is one possible cause.</string>
+    <string name="failure_protocol">The data did not match the expected protocol.</string>
+    <string name="failure_invalid_cert">Weaver could not validate the server certificate.</string>
 </resources>

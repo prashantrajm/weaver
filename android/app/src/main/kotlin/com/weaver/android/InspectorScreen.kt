@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.weaver.model.ConnectionLabel
+import com.weaver.traffic.FailureDetail
 import com.weaver.traffic.Filter
 import com.weaver.traffic.GroupBy
 import com.weaver.traffic.TrafficQuery
@@ -209,6 +210,9 @@ private fun ConnectionDetail(row: TrafficRow, modifier: Modifier, back: () -> Un
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(row.domain, style = MaterialTheme.typography.headlineMedium)
                 Text(row.label.title(), color = MaterialTheme.colorScheme.primary)
+                row.failure?.let { failure ->
+                    Text(stringResource(failure.explanation()), style = MaterialTheme.typography.bodyMedium)
+                }
                 HorizontalDivider()
                 if (row.dnsHint) Text(stringResource(R.string.dns_hint), style = MaterialTheme.typography.bodySmall)
                 Field(R.string.application, row.app)
@@ -254,4 +258,14 @@ private fun ConnectionLabel.title() = when (this) {
     ConnectionLabel.PROTOCOL_ERROR -> stringResource(R.string.protocol_error)
     ConnectionLabel.UPSTREAM_CERT_INVALID -> stringResource(R.string.invalid_cert)
     ConnectionLabel.FAILED -> stringResource(R.string.failed)
+}
+
+private fun FailureDetail.explanation() = when (this) {
+    FailureDetail.NO_TRANSFER -> R.string.failure_no_transfer
+    FailureDetail.SENT_ONLY -> R.string.failure_sent_only
+    FailureDetail.RECEIVED_DATA -> R.string.failure_received
+    FailureDetail.CERTIFICATE_REJECTED -> R.string.failure_rejected
+    FailureDetail.POSSIBLE_PINNING -> R.string.failure_possible_pinning
+    FailureDetail.PROTOCOL_ERROR -> R.string.failure_protocol
+    FailureDetail.INVALID_SERVER_CERTIFICATE -> R.string.failure_invalid_cert
 }
