@@ -58,6 +58,12 @@ WEAVER_SKIP_SIGN=1 "$ROOT/scripts/package-app.sh" release
 # --------------------------------------------------------------------- sign
 # Hardened runtime + secure timestamp, both required by notarization.
 echo "▸ Signing Weaver.app…"
+# Nested frameworks (RiveRuntime) are signed first: notarization rejects an
+# app whose embedded code isn't signed with the same identity.
+for fw in "$APP"/Contents/Frameworks/*.framework; do
+    [[ -e "$fw" ]] || continue
+    codesign --force --timestamp --options runtime --sign "$WEAVER_SIGN_IDENTITY" "$fw"
+done
 codesign --force --timestamp --options runtime \
     --entitlements "$ENTITLEMENTS" --sign "$WEAVER_SIGN_IDENTITY" "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
