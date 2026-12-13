@@ -50,6 +50,12 @@ internal const val APP_WIDE_AFTER = 2
 /** Silent closes in a row before a host of an app that trusts user CAs passes through. */
 internal const val PINNING_STRIKES = 2
 
+internal fun captureNotice(inspecting: Boolean?) = when (inspecting) {
+    null -> R.string.starting
+    false -> R.string.vpn_notice
+    true -> R.string.vpn_notice_inspecting
+}
+
 internal enum class CaptureCommand { START, STOP, IGNORE }
 
 internal fun captureCommand(action: String?, alwaysOn: Boolean, reviewed: Boolean): CaptureCommand = when {
@@ -144,6 +150,7 @@ class CaptureVpnService : VpnService() {
                 listener.decrypt = stack.enableInterception(container.decryption.enabled.value, container.authority)
                 status.decrypting.value = listener.decrypt
                 if (stopping.get()) return@coroutineScope
+                foreground(listener.decrypt)
                 val drops = launch { writer.droppedCount.collect { status.dropped.value = it } }
                 // Room failure must release the VPN even when the native read is blocked.
                 val guard = launch(start = CoroutineStart.UNDISPATCHED) {
@@ -218,7 +225,7 @@ class CaptureVpnService : VpnService() {
         super.onDestroy()
     }
 
-    private fun foreground() {
+    private fun foreground(inspecting: Boolean? = null) {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.channel), NotificationManager.IMPORTANCE_LOW))
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -227,7 +234,8 @@ class CaptureVpnService : VpnService() {
         val notice = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.weaver_monochrome)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText(getString(R.string.vpn_notice))
+            .setContentText(getString(captureNotice(inspecting)))
+            .setOnlyAlertOnce(true)
             .setContentIntent(open)
             .setOngoing(true)
             .apply {

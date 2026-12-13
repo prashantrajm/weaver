@@ -43,6 +43,7 @@
     <string name="stopping">Stopping capture…</string>
     <string name="capturing">Capturing connections</string>
     <string name="stop">Stop</string>
+    <string name="vpn_notice_inspecting">Local VPN active · HTTPS inspection on</string>
     <string name="vpn_notice">Local VPN active · Connection metadata only</string>
     <string name="search">Search apps, hosts, URLs or headers</string>
     <string name="idle">Capture off</string>

@@ -4,6 +4,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class CaptureTileTest {
+    @Test fun notificationReportsTheInstalledModeAfterStartup() {
+        assertEquals(R.string.starting, captureNotice(null))
+        assertEquals(R.string.vpn_notice, captureNotice(false))
+        assertEquals(R.string.vpn_notice_inspecting, captureNotice(true))
+    }
+
     @Test fun systemStartRequiresAlwaysOnAndPriorReview() {
         org.junit.Assert.assertEquals(CaptureCommand.IGNORE, captureCommand(null, true, false))
         org.junit.Assert.assertEquals(CaptureCommand.IGNORE, captureCommand(null, false, true))
