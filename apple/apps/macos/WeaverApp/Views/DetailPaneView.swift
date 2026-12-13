@@ -84,7 +84,7 @@ private struct MessagePane: View {
     let contentType: String?
 
     enum Tab: String, CaseIterable {
-        case header = "Header", query = "Query", body = "Body", raw = "Raw", preview = "Preview"
+        case header = "Header", query = "Query", body = "Body", tree = "Tree", raw = "Raw", preview = "Preview"
     }
     @State private var tab: Tab = .header
 
@@ -93,9 +93,11 @@ private struct MessagePane: View {
             .map { ($0.name, $0.value ?? "") } ?? []
     }
 
-    // Preview tab appears only when the body is a previewable image.
+    // Tree appears for JSON bodies; Preview only for a previewable image.
     private var tabs: [Tab] {
-        var t: [Tab] = [.header, .query, .body, .raw]
+        var t: [Tab] = [.header, .query, .body]
+        if BodyRenderer.looksLikeJSON(bodyData, contentType: contentType) { t.append(.tree) }
+        t.append(.raw)
         if BodyRenderer.isImage(contentType), let d = bodyData, !d.isEmpty { t.append(.preview) }
         return t
     }
@@ -115,7 +117,7 @@ private struct MessagePane: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(maxWidth: 340)
+                .frame(maxWidth: 400)
             }
             .padding(.horizontal, 10).padding(.vertical, 5)
             Divider()
@@ -133,6 +135,8 @@ private struct MessagePane: View {
             KeyValueList(pairs: queryItems)
         case .body:
             BodyView(data: bodyData, contentType: contentType, raw: false)
+        case .tree:
+            JSONTreeView(data: bodyData)
         case .raw:
             BodyView(data: bodyData, contentType: contentType, raw: true)
         case .preview:
@@ -147,7 +151,7 @@ private struct MessagePane: View {
             return headers.map { "\($0.name): \($0.value)" }.joined(separator: "\n")
         case .query:
             return queryItems.map { "\($0.0): \($0.1)" }.joined(separator: "\n")
-        case .body:
+        case .body, .tree:
             guard let d = bodyData, !d.isEmpty else { return "" }
             return BodyRenderer.text(d, contentType: contentType, raw: false)
         case .raw:
