@@ -1,6 +1,7 @@
 package com.weaver.data
 
 import android.content.Context
+import android.content.pm.PackageManager
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Embedded
@@ -84,7 +85,7 @@ class ConnectionStore private constructor(
     companion object {
         fun open(context: Context): ConnectionStore = ConnectionStore(
             Room.databaseBuilder(context.applicationContext, CaptureDatabase::class.java, "connections.db").build(),
-            context.applicationContext.packageManager::getPackagesForUid,
+            context.applicationContext.packageManager::verifiedPackages,
         )
     }
 
@@ -102,4 +103,18 @@ class ConnectionStore private constructor(
     suspend fun clear(session: String) = db.connections().clear(session)
 
     override fun close() = db.close()
+}
+
+// Android package visibility can hide other members of a shared UID. Confirm
+// the visible package still owns the UID and has no shared-user declaration.
+@Suppress("DEPRECATION")
+private fun PackageManager.verifiedPackages(uid: Int): Array<String>? {
+    val packages = getPackagesForUid(uid) ?: return null
+    val candidate = packages.singleOrNull() ?: return packages
+    val info = try {
+        getPackageInfo(candidate, 0)
+    } catch (_: PackageManager.NameNotFoundException) {
+        return null
+    }
+    return packages.takeIf { info.applicationInfo?.uid == uid && info.sharedUserId == null }
 }

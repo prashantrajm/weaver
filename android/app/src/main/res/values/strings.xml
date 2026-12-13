@@ -41,9 +41,9 @@
     <string name="capturing">Capturing connections</string>
     <string name="stop">Stop</string>
     <string name="vpn_notice">Local VPN active · Connection metadata only</string>
-    <string name="search">Search app, UID or IP</string>
+    <string name="search">Search app, UID, domain or IP</string>
     <string name="idle">Capture off</string>
-    <string name="preview">Weaver records TCP and UDP connection metadata on this device. It leaves traffic encrypted and does not save message contents. IP addresses may serve multiple domains.</string>
+    <string name="preview">Weaver records TCP and UDP connection metadata on this device. It leaves traffic encrypted and does not save message contents. Names are estimates from visible DNS replies. Private DNS, encrypted queries and shared addresses can leave only an IP.</string>
     <string name="start">Start</string>
     <string name="capture_info">Tap Start, then use another app to see its connections here.</string>
     <string name="waiting">Waiting for connections</string>
@@ -57,6 +57,9 @@
     <string name="clear_body">This permanently removes saved connections from this device.</string>
     <string name="clear">Clear</string>
     <string name="consent_title">Start a local VPN?</string>
-    <string name="consent_body">Weaver uses Android’s VPN to show which apps connect to the internet. This can replace another VPN and continues in the background until you stop it.\n\nWeaver saves app identifiers, IP addresses, ports, timing and byte counts on this device. These records can reveal services you use. You can clear them after stopping.\n\nWeaver forwards traffic to its original destinations. It does not decrypt HTTPS, store message contents or upload connection records.</string>
+    <string name="consent_body">Weaver uses Android’s VPN to show which apps connect to the internet. This can replace another VPN and continues in the background until you stop it.\n\nWeaver saves app identifiers, IP addresses, domain hints from visible DNS replies, ports, timing and byte counts on this device. These records can reveal services you use. You can clear them after stopping.\n\nWeaver forwards traffic to its original destinations. It does not decrypt HTTPS, store message contents or upload connection records.</string>
     <string name="agree">Agree and continue</string>
+    <string name="dns_match">DNS hint · %1$s</string>
+    <string name="dns_hint">A recent DNS answer linked this name to the IP. The connection may use another name.</string>
+    <string name="uid">Android UID</string>
 </resources>

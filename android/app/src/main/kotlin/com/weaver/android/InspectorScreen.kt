@@ -153,7 +153,10 @@ internal fun InspectorScreen(
                     items(group.rows, key = { it.id }) { row ->
                         ListItem(
                             content = { Text(if (query.groupBy == GroupBy.APP) row.domain else row.app) },
-                            supportingContent = { Text(row.protocol) },
+                            supportingContent = {
+                                Text(row.protocol)
+                                if (row.dnsHint) Text(stringResource(R.string.dns_match, row.remote))
+                            },
                             trailingContent = { Text(row.label.title()) },
                             modifier = Modifier.clickable { select(row) },
                         )
@@ -190,7 +193,9 @@ private fun ConnectionDetail(row: TrafficRow, modifier: Modifier, back: () -> Un
                 Text(row.domain, style = MaterialTheme.typography.headlineMedium)
                 Text(row.label.title(), color = MaterialTheme.colorScheme.primary)
                 HorizontalDivider()
+                if (row.dnsHint) Text(stringResource(R.string.dns_hint), style = MaterialTheme.typography.bodySmall)
                 Field(R.string.application, row.app)
+                row.uid?.let { Field(R.string.uid, it.toString()) }
                 Field(R.string.protocol, row.protocol)
                 Field(R.string.remote, row.remote)
                 Field(R.string.local, row.local)

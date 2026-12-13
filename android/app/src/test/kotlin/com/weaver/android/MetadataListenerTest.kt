@@ -24,8 +24,8 @@ class MetadataListenerTest {
             store.record(LIVE_SESSION) { writer ->
                 val listener = MetadataListener(writer, app.getSystemService(ConnectivityManager::class.java), { it == 7 }) {}
                 assertTrue(listener.protect(7))
-                listener.opened(1, 6, "192.0.2.1", 51000, "192.0.2.5", 443)
-                listener.opened(2, 17, "2001:db8::1", 51001, "2001:db8::2", 53)
+                listener.opened(1, 6, "192.0.2.1", 51000, "192.0.2.5", 443, "api.example")
+                listener.opened(2, 17, "2001:db8::1", 51001, "2001:db8::2", 53, "")
                 listener.progress(1, 100, 200, false, false)
                 listener.progress(2, 0, 0, true, true)
                 listener.progress(1, 150, 260, true, false)
@@ -34,6 +34,7 @@ class MetadataListenerTest {
             val rows = store.observe(LIVE_SESSION).first()
             assertEquals(2, rows.size)
             val tcp = rows.single { it.transport == Transport.TCP }
+            assertEquals("api.example", tcp.domainGroup)
             assertEquals(150L, tcp.bytesSent)
             assertEquals(260L, tcp.bytesReceived)
             assertEquals(ConnectionLabel.PASSTHROUGH, tcp.label)

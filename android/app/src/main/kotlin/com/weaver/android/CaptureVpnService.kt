@@ -175,7 +175,7 @@ internal class MetadataListener(
     override fun protect(fd: Long) = protectSocket(fd.toInt())
     override fun ready() = onReady()
 
-    override fun opened(id: Long, protocol: Long, source: String, sourcePort: Long, destination: String, destinationPort: Long) {
+    override fun opened(id: Long, protocol: Long, source: String, sourcePort: Long, destination: String, destinationPort: Long, dnsHint: String) {
         val local = Endpoint(source, sourcePort.toInt())
         val remote = Endpoint(destination, destinationPort.toInt())
         val uid = try {
@@ -186,6 +186,7 @@ internal class MetadataListener(
         val row = Connection(
             sequence.incrementAndGet(), if (protocol == 6L) Transport.TCP else Transport.UDP,
             local, remote, System.currentTimeMillis(), owner = uid.takeIf { it >= 0 }?.let { Owner(it) },
+            dnsName = dnsHint.ifBlank { null },
         )
         active[id] = Active(row, SystemClock.elapsedRealtime())
         writer.offer(row)

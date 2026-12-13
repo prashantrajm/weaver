@@ -44,6 +44,15 @@ class TrafficTest {
         assertEquals("UID 10", listOf(first, other).traffic(TrafficQuery()).single().title)
     }
 
+    @Test fun dnsHintNeverReplacesEndpointOrNumericIdentity() {
+        val row = first.copy(serverName = null, dnsName = "api.example").toRow()
+        assertEquals(true, row.dnsHint)
+        assertEquals("api.example", row.domain)
+        assertEquals("[2001:db8::1]:443", row.remote)
+        assertEquals(10, row.uid)
+        assertEquals(false, first.toRow().dnsHint)
+    }
+
     @Test fun ipv6EndpointHasUnambiguousPort() {
         assertEquals("[2001:db8::1]:443", first.toRow().remote)
     }

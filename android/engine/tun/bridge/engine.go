@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"gvisor.dev/gvisor/pkg/buffer"
 	"gvisor.dev/gvisor/pkg/tcpip"
@@ -28,7 +29,7 @@ import (
 type Listener interface {
 	Protect(fd int) bool
 	Ready()
-	Opened(id int64, protocol int, source string, sourcePort int, destination string, destinationPort int)
+	Opened(id int64, protocol int, source string, sourcePort int, destination string, destinationPort int, dnsHint string)
 	Progress(id, sent, received int64, closed, failed bool)
 }
 
@@ -37,6 +38,7 @@ type Engine struct {
 	cancel   context.CancelFunc
 	listener Listener
 	connect  func(string, string) (net.Conn, error)
+	names    atomic.Pointer[nameCache]
 	next     atomic.Int64
 	mu       sync.Mutex
 	jobs     sync.WaitGroup
@@ -47,8 +49,12 @@ func NewEngine(listener Listener) *Engine {
 	ctx, cancel := context.WithCancel(context.Background())
 	engine := &Engine{ctx: ctx, cancel: cancel, listener: listener}
 	engine.connect = engine.dial
+	engine.ResetNames()
 	return engine
 }
+
+// ResetNames invalidates old-network responses, including ones still in flight.
+func (e *Engine) ResetNames() { e.names.Store(&nameCache{}) }
 
 func (e *Engine) Stop() {
 	e.mu.Lock()
@@ -193,7 +199,8 @@ func (e *Engine) accept(tuple stack.TransportEndpointID, local net.Conn, datagra
 		}
 		id := e.next.Add(1)
 		src, dst := tuple.Remote, tuple.Local
-		e.listener.Opened(id, protocol, src.Addr().String(), int(src.Port()), dst.Addr().String(), int(dst.Port()))
+		names := e.names.Load()
+		e.listener.Opened(id, protocol, src.Addr().String(), int(src.Port()), dst.Addr().String(), int(dst.Port()), names.lookup(dst.Addr(), time.Now()))
 		stats := counters{}
 		failed := true
 		defer func() {
@@ -207,6 +214,9 @@ func (e *Engine) accept(tuple stack.TransportEndpointID, local net.Conn, datagra
 			return
 		}
 		defer remote.Close()
+		if datagram && dst.Port() == 53 {
+			remote = &dnsConn{Conn: remote, names: names}
+		}
 		failed = relay(e.ctx, local, remote, datagram, &stats, func() {
 			e.listener.Progress(id, stats.sent.Load(), stats.received.Load(), false, false)
 		}) != nil

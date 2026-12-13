@@ -26,9 +26,11 @@ type events struct {
 	closed chan [2]int64
 }
 
-func (l *events) Protect(int) bool                                           { return false }
-func (l *events) Ready()                                                     { close(l.ready) }
-func (l *events) Opened(_ int64, _ int, _ string, _ int, host string, _ int) { l.open <- host }
+func (l *events) Protect(int) bool { return false }
+func (l *events) Ready()           { close(l.ready) }
+func (l *events) Opened(_ int64, _ int, _ string, _ int, host string, _ int, _ string) {
+	l.open <- host
+}
 func (l *events) Progress(_, sent, received int64, closed, _ bool) {
 	if closed {
 		l.closed <- [2]int64{sent, received}

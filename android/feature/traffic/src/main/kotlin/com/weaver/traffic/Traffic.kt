@@ -21,6 +21,8 @@ data class TrafficRow(
     val id: Long,
     val domain: String,
     val app: String,
+    val uid: Int?,
+    val dnsHint: Boolean,
     val protocol: String,
     val remote: String,
     val local: String,
@@ -35,6 +37,8 @@ private fun Endpoint.display() = if (':' in address) "[$address]:$port" else "$a
 fun Connection.toRow() = TrafficRow(
     id = id,
     domain = domainGroup,
+    uid = owner?.uid,
+    dnsHint = !dnsName.isNullOrBlank() && serverName.isNullOrBlank(),
     app = owner?.packageName ?: owner?.let { "UID ${it.uid}" } ?: "Unknown app",
     protocol = listOfNotNull(transport.name, alpn).joinToString(" · "),
     remote = remote.display(),
