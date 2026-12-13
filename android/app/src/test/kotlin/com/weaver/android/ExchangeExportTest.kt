@@ -1,6 +1,12 @@
 package com.weaver.android
 
 import com.weaver.model.Exchange
+import com.weaver.data.ConnectionStore
+import com.weaver.data.HistoryScope
+import com.weaver.data.record
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.robolectric.RuntimeEnvironment
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -14,6 +20,25 @@ import java.io.StringWriter
 class ExchangeExportTest {
     private val sample = Exchange(1, 2, 10, "POST", "https://example.com/a?q=a+b&q=%26", "HTTP/2",
         "X-Test: one\nX-Test: two\nCookie: OMIT\nAuthorization: OMIT", 200, "Set-Cookie: OMIT", 3, 4, true, true)
+
+    @Test fun searchAndPagedExportFollowDomainDeletion() = runBlocking {
+        ConnectionStore.open(RuntimeEnvironment.getApplication()).use { store ->
+            store.record(LIVE_SESSION) { writer ->
+                writer.offer(sampleConnections.first())
+                repeat(35) { writer.offer(sample.copy(id = it + 1L, requestHeaders = "X-Trace: result$it")) }
+            }
+            assertEquals(35, store.matches(LIVE_SESSION, "X-Trace result").first().size)
+            suspend fun count(): Int {
+                val output = StringWriter()
+                store.exportHar(output)
+                return JSONObject(output.toString()).getJSONObject("log").getJSONArray("entries").length()
+            }
+            assertEquals(35, count())
+            store.clear(LIVE_SESSION, HistoryScope.Domain("news.example"))
+            assertEquals(0, count())
+            assertTrue(store.matches(LIVE_SESSION, "result").first().isEmpty())
+        }
+    }
 
     @Test fun archivePreservesDuplicatesAndMarksPartialBodies() {
         val output = StringWriter()

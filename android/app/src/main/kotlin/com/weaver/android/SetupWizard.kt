@@ -2,7 +2,6 @@ package com.weaver.android
 
 import android.app.Activity
 import android.content.Intent
-import android.net.VpnService
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
@@ -72,7 +71,7 @@ internal fun SetupWizard(
                             if (denied) Text("VPN permission was not granted. Try again or close the guide.", color = MaterialTheme.colorScheme.error)
                             Button({
                                 try {
-                                    val prompt = VpnService.prepare(context)
+                                    val prompt = container.prepareVpn(context)
                                     if (prompt == null) step = SetupStep.HTTPS else vpn.launch(prompt)
                                 } catch (_: RuntimeException) { denied = true }
                             }) { Text("Review VPN permission") }

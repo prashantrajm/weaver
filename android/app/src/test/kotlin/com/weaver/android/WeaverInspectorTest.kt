@@ -60,6 +60,34 @@ class WeaverInspectorTest {
         awaitText("example.weather")
     }
 
+    @Test fun firstRunRequiresVerificationAndConsentBeforeReview() {
+        container.prepareVpn = { null }
+        container.pipeline = PipelineRunner { ca, _, _, _, _ -> pem(ca) }
+        container.serverRoots = { ByteArray(0) }
+        container.resolveHost = { java.net.InetAddress.getByAddress(byteArrayOf(192.toByte(), 0, 2, 1)) }
+        container.chainTrust = ChainTrust { chain, _ -> chain }
+        awaitText("Set up your first capture")
+        compose.onNodeWithText("Set up your first capture").performClick()
+        compose.onNodeWithText("Review VPN permission").performScrollTo().performClick()
+        compose.onNodeWithText("Set up HTTPS").performScrollTo().performClick()
+        awaitText(text(R.string.cert_create))
+        compose.onNodeWithText(text(R.string.cert_create)).performScrollTo().performClick()
+        awaitText(text(R.string.trust_run))
+        compose.onNodeWithText("Continue with HTTPS").assertIsNotEnabled()
+        compose.onNodeWithText(text(R.string.trust_run)).performScrollTo().performClick()
+        awaitText(text(R.string.trust_verified))
+        compose.onNodeWithText("Continue with HTTPS").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Decrypt HTTPS").performScrollTo().performClick()
+        compose.onNodeWithText(text(R.string.agree)).performClick()
+        compose.onNodeWithText("Continue with HTTPS").performScrollTo().performClick()
+        compose.onNodeWithText("Continue").performScrollTo().performClick()
+        compose.onNodeWithText("Continue").performScrollTo().performClick()
+        compose.onNodeWithText("Review and start capture").performScrollTo().performClick()
+        compose.onNodeWithText(text(R.string.consent_body_decrypt)).assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Capture off").assertIsDisplayed()
+    }
+
     @Test fun guideIsOptionalAndCanBeReopenedFromSettings() {
         awaitText("Set up your first capture")
         compose.onNodeWithText("Set up your first capture").performClick()

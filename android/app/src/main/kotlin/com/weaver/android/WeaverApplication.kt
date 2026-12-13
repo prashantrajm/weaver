@@ -45,6 +45,7 @@ internal class AppContainer(application: Application) {
     /** Tests replace this before first use of [authority]; Robolectric has no AndroidKeyStore. */
     var caKeys: CaKeyStore = AndroidCaKeyStore()
 
+    var prepareVpn: (android.content.Context) -> android.content.Intent? = android.net.VpnService::prepare
     val decryption = DecryptionSetting(application)
 
     /** Tests replace these; the native engine and Android trust store are unavailable on the JVM. */
