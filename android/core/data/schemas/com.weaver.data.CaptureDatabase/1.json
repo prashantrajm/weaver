@@ -1,0 +1,161 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "d9651ee872d28bab5ff31a534244f077",
+    "entities": [
+      {
+        "tableName": "connections",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`session` TEXT NOT NULL, `id` INTEGER NOT NULL, `transport` TEXT NOT NULL, `startedAtMillis` INTEGER NOT NULL, `serverName` TEXT, `dnsName` TEXT, `domainGroup` TEXT NOT NULL, `alpn` TEXT, `label` TEXT NOT NULL, `bytesSent` INTEGER NOT NULL, `bytesReceived` INTEGER NOT NULL, `durationMillis` INTEGER, `local_address` TEXT NOT NULL, `local_port` INTEGER NOT NULL, `remote_address` TEXT NOT NULL, `remote_port` INTEGER NOT NULL, `app_uid` INTEGER, `app_packageName` TEXT, PRIMARY KEY(`session`, `id`))",
+        "fields": [
+          {
+            "fieldPath": "session",
+            "columnName": "session",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "transport",
+            "columnName": "transport",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startedAtMillis",
+            "columnName": "startedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "serverName",
+            "columnName": "serverName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "dnsName",
+            "columnName": "dnsName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "domainGroup",
+            "columnName": "domainGroup",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "alpn",
+            "columnName": "alpn",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "label",
+            "columnName": "label",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bytesSent",
+            "columnName": "bytesSent",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bytesReceived",
+            "columnName": "bytesReceived",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "durationMillis",
+            "columnName": "durationMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "local.address",
+            "columnName": "local_address",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "local.port",
+            "columnName": "local_port",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "remote.address",
+            "columnName": "remote_address",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "remote.port",
+            "columnName": "remote_port",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "owner.uid",
+            "columnName": "app_uid",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "owner.packageName",
+            "columnName": "app_packageName",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "session",
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_connections_session_startedAtMillis_id",
+            "unique": false,
+            "columnNames": [
+              "session",
+              "startedAtMillis",
+              "id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_connections_session_startedAtMillis_id` ON `${TABLE_NAME}` (`session`, `startedAtMillis`, `id`)"
+          },
+          {
+            "name": "index_connections_session_app_uid",
+            "unique": false,
+            "columnNames": [
+              "session",
+              "app_uid"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_connections_session_app_uid` ON `${TABLE_NAME}` (`session`, `app_uid`)"
+          },
+          {
+            "name": "index_connections_session_domainGroup",
+            "unique": false,
+            "columnNames": [
+              "session",
+              "domainGroup"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_connections_session_domainGroup` ON `${TABLE_NAME}` (`session`, `domainGroup`)"
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd9651ee872d28bab5ff31a534244f077')"
+    ]
+  }
+}

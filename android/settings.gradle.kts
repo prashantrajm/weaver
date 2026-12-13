@@ -18,3 +18,4 @@ rootProject.name = "Weaver"
 include(":core:model")
 include(":app")
 include(":feature:traffic")
+include(":core:data")

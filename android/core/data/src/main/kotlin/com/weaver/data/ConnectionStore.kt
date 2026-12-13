@@ -1,0 +1,99 @@
+package com.weaver.data
+
+import android.content.Context
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Embedded
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.Query
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.Upsert
+import com.weaver.model.Connection
+import com.weaver.model.ConnectionLabel
+import com.weaver.model.Endpoint
+import com.weaver.model.Owner
+import com.weaver.model.Transport
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import java.io.Closeable
+
+@Entity(
+    tableName = "connections",
+    primaryKeys = ["session", "id"],
+    indices = [
+        Index("session", "startedAtMillis", "id"),
+        Index("session", "app_uid"),
+        Index("session", "domainGroup"),
+    ],
+)
+internal data class StoredConnection(
+    val session: String,
+    val id: Long,
+    val transport: Transport,
+    @Embedded(prefix = "local_") val local: Endpoint,
+    @Embedded(prefix = "remote_") val remote: Endpoint,
+    val startedAtMillis: Long,
+    @Embedded(prefix = "app_") val owner: Owner?,
+    val serverName: String?,
+    val dnsName: String?,
+    val domainGroup: String,
+    val alpn: String?,
+    val label: ConnectionLabel,
+    val bytesSent: Long,
+    val bytesReceived: Long,
+    val durationMillis: Long?,
+) {
+    fun snapshot() = Connection(
+        id, transport, local, remote, startedAtMillis, owner, serverName, dnsName,
+        alpn, label, bytesSent, bytesReceived, durationMillis,
+    )
+}
+
+private fun Connection.stored(session: String) = StoredConnection(
+    session, id, transport, local, remote, startedAtMillis, owner, serverName, dnsName,
+    domainGroup, alpn, label, bytesSent, bytesReceived, durationMillis,
+)
+
+@Dao
+internal interface Connections {
+    @Upsert
+    suspend fun write(rows: List<StoredConnection>)
+
+    @Query("SELECT * FROM connections WHERE session = :session ORDER BY startedAtMillis DESC, id DESC")
+    fun observe(session: String): Flow<List<StoredConnection>>
+
+    @Query("DELETE FROM connections WHERE session = :session")
+    suspend fun clear(session: String)
+}
+
+@Database(entities = [StoredConnection::class], version = 1)
+internal abstract class CaptureDatabase : RoomDatabase() {
+    abstract fun connections(): Connections
+}
+
+/** A connection ID is unique only within its session. */
+class ConnectionStore private constructor(private val db: CaptureDatabase) : Closeable {
+    companion object {
+        fun open(context: Context): ConnectionStore = ConnectionStore(
+            Room.databaseBuilder(context.applicationContext, CaptureDatabase::class.java, "connections.db").build(),
+        )
+    }
+
+    fun observe(session: String): Flow<List<Connection>> = db.connections().observe(session)
+        .map { rows -> rows.map(StoredConnection::snapshot) }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+
+    internal suspend fun write(session: String, batch: List<Connection>) {
+        db.connections().write(batch.map { it.stored(session) })
+    }
+
+    suspend fun clear(session: String) = db.connections().clear(session)
+
+    override fun close() = db.close()
+}

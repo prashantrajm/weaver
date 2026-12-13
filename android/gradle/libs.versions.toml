@@ -1,7 +1,12 @@
 [versions]
+agp = "9.3.3"
+room = "2.8.5"
 kotlin = "2.4.0"
 
 [libraries]
+room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
+room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
+coroutines = "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2"
 robolectric = "org.robolectric:robolectric:4.18.1"
 compose-test = { module = "androidx.compose.ui:ui-test-junit4" }
 lifecycle-viewmodel = "androidx.lifecycle:lifecycle-viewmodel:2.9.4"
@@ -12,6 +17,9 @@ activity-compose = "androidx.activity:activity-compose:1.13.0"
 junit = "junit:junit:4.13.2"
 
 [plugins]
+android-library = { id = "com.android.library", version.ref = "agp" }
+ksp = { id = "com.google.devtools.ksp", version = "2.3.13" }
+room = { id = "androidx.room", version.ref = "room" }
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
-android-application = { id = "com.android.application", version = "9.3.3" }
+android-application = { id = "com.android.application", version.ref = "agp" }
 compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
