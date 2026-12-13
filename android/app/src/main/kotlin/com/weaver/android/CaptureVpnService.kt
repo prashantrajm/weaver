@@ -33,6 +33,20 @@ import kotlinx.coroutines.flow.first
 
 internal enum class Phase { IDLE, STARTING, RUNNING, STOPPING, REVOKED, DENIED, STALLED, ERROR }
 
+/** Capture is starting, running or stopping, so history and certificate changes must wait. */
+internal val Phase.busy get() = this == Phase.RUNNING || this == Phase.STARTING || this == Phase.STOPPING
+
+internal fun Phase.title() = when (this) {
+    Phase.IDLE -> R.string.idle
+    Phase.RUNNING -> R.string.capturing
+    Phase.STARTING -> R.string.starting
+    Phase.STOPPING -> R.string.stopping
+    Phase.REVOKED -> R.string.revoked
+    Phase.DENIED -> R.string.denied
+    Phase.STALLED -> R.string.vpn_stalled
+    Phase.ERROR -> R.string.vpn_error
+}
+
 internal class CaptureStatus {
     @Volatile var reviewed = false
     val alwaysOn = MutableStateFlow(false)

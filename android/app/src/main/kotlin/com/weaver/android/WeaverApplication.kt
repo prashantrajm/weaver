@@ -7,6 +7,8 @@ import com.weaver.data.CaKeyStore
 import com.weaver.data.CertificateAuthority
 import com.weaver.data.PassthroughPolicy
 import com.weaver.data.ConnectionStore
+import com.weaver.data.HistoryScope
+import com.weaver.android.ui.components.AppIdentities
 import com.weaver.model.Connection
 import com.weaver.model.Exchange
 import kotlinx.coroutines.Dispatchers
@@ -26,8 +28,10 @@ internal interface InspectorSession {
     val records: Flow<List<Connection>>
     val hints: Flow<List<com.weaver.model.ExchangeHint>> get() = kotlinx.coroutines.flow.flowOf(emptyList())
     fun matches(input: String): Flow<Set<Long>> = kotlinx.coroutines.flow.flowOf(emptySet())
-    suspend fun clear()
+    suspend fun clear(scope: HistoryScope = HistoryScope.All)
     fun exchanges(connectionId: Long): Flow<List<Exchange>> = kotlinx.coroutines.flow.flowOf(emptyList())
+    fun exchange(id: Long): Flow<Exchange?> = kotlinx.coroutines.flow.flowOf(null)
+    fun connection(id: Long): Flow<Connection?> = kotlinx.coroutines.flow.flowOf(null)
     suspend fun body(exchange: Long, response: Boolean): ByteArray? = null
     suspend fun messages(exchange: Long): List<com.weaver.data.SocketMessage> = emptyList()
 }
@@ -38,6 +42,7 @@ internal class AppContainer(application: Application) {
     val store by lazy { ConnectionStore.open(application) }
 
     val settings = InspectorSettings(application)
+    val apps = AppIdentities(application.packageManager)
     val capture = CaptureStatus()
 
     val certificateFile = application.noBackupFilesDir.resolve("public.der")
@@ -75,9 +80,13 @@ internal class AppContainer(application: Application) {
         override val records = limit.flatMapLatest { limit -> store.observe(LIVE_SESSION, limit) }
             .flowOn(Dispatchers.IO)
 
-        override suspend fun clear() = withContext(Dispatchers.IO) { store.clear(LIVE_SESSION) }
+        override suspend fun clear(scope: HistoryScope) = withContext(Dispatchers.IO) { store.clear(LIVE_SESSION, scope) }
 
         override fun exchanges(connectionId: Long) = store.observeExchanges(LIVE_SESSION, connectionId)
+
+        override fun exchange(id: Long) = store.observeExchange(LIVE_SESSION, id)
+
+        override fun connection(id: Long) = store.observeConnection(LIVE_SESSION, id)
 
         override suspend fun body(exchange: Long, response: Boolean) =
             withContext(Dispatchers.IO) { store.bodies.read(LIVE_SESSION, exchange, response) }
