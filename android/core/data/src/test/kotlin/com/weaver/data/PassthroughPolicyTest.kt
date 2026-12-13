@@ -38,7 +38,7 @@ class PassthroughPolicyTest {
     @Test fun defaultsApplyUntilTheUserChangesThem() {
         val policy = PassthroughPolicy(storage)
         assertEquals(PassthroughPolicy.Reason.BYPASS, policy.reason(10010, listOf("com.android.vending"), "play.googleapis.com"))
-        assertNull(policy.reason(10011, listOf("com.android.chrome"), "play.googleapis.com"))
+        assertNull(policy.reason(10011, listOf("com.example.browser"), "play.googleapis.com"))
         policy.remove(PassthroughPolicy.DEFAULTS.first())
         assertNull(PassthroughPolicy(storage).reason(10010, listOf("com.android.vending"), "x.example"))
         assertEquals(2, PassthroughPolicy(storage).rules.value.size)

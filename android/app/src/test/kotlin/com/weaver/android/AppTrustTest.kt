@@ -27,12 +27,12 @@ class AppTrustTest {
 
     @Test
     fun baseConfigTrustingUserCasCoversEveryHost() {
-        // Chrome's shape.
-        val chrome = config(
+        // The shape browsers ship.
+        val browser = config(
             """<network-security-config><base-config cleartextTrafficPermitted="true"><trust-anchors>
                <certificates src="user"/><certificates src="system"/></trust-anchors></base-config></network-security-config>""",
         )
-        assertEquals(true, chrome.user("www.google.com"))
+        assertEquals(true, browser.user("www.example.com"))
     }
 
     @Test
