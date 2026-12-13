@@ -24,7 +24,7 @@ internal val Phase.busy get() = this == Phase.RUNNING || this == Phase.STARTING 
 
 @Composable
 internal fun SettingsScreen(
-    container: AppContainer, settings: Preferences, phase: Phase, selected: TrafficRow?,
+    container: AppContainer, lock: InspectorLock, settings: Preferences, phase: Phase, selected: TrafficRow?,
     apps: () -> Unit, setup: () -> Unit, wizard: () -> Unit, vpn: () -> Unit, security: () -> Unit, back: () -> Unit,
 ) {
     var helper by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -108,6 +108,11 @@ internal fun SettingsScreen(
             HorizontalDivider()
             OutlinedButton({ helper = true }) { Text("Developer helper") }
             Text("Privacy and certificates", style = MaterialTheme.typography.titleMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("App lock", Modifier.weight(1f))
+                Switch(lock.enabled, { lock.authenticate(it) }, enabled = !lock.authenticating)
+            }
+            Text("Require biometrics or your device credential when returning to Weaver. Capture continues in the background. Screenshots are blocked while app lock is enabled.")
             Text("Capture history stays on this device until you copy, share or export it. Most apps trust only system certificates.")
             Text("To remove Weaver’s CA, stop capture. In system Settings open Security › Encryption and credentials › User credentials. Select the Weaver certificate and remove it. Menu names vary. Delete the exported certificate from Downloads separately.")
             OutlinedButton(security) { Text("Open security settings") }

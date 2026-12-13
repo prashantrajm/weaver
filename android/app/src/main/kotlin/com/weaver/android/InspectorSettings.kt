@@ -18,6 +18,10 @@ internal data class Preferences(
 
 internal class InspectorSettings(context: Context) {
     private val prefs = context.getSharedPreferences("inspector", Context.MODE_PRIVATE)
+    var lockEnabled: Boolean
+        get() = prefs.getBoolean("lock", false)
+        set(value) = prefs.edit { putBoolean("lock", value) }
+
     var reviewedCapture: Boolean
         get() = prefs.getBoolean("reviewedCapture", false)
         set(value) = prefs.edit { putBoolean("reviewedCapture", value) }

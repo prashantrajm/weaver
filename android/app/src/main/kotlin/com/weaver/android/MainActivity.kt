@@ -143,8 +143,29 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val authentication = DeviceAuthentication(this)
+    private val lock by lazy {
+        val settings = (application as WeaverApplication).container.settings
+        InspectorLock(settings.lockEnabled, {
+            authentication.protect(it)
+            settings.lockEnabled = it
+        }, authentication::show)
+    }
+
+    override fun onStop() {
+        lock.background()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        lock.dispose()
+        authentication.cancel()
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        authentication.protect(lock.enabled)
         enableEdgeToEdge()
         review = savedInstanceState == null && intent.action == REVIEW_CAPTURE
         if (BuildConfig.DEBUG) StrictMode.enableDefaults()
@@ -162,6 +183,10 @@ class MainActivity : ComponentActivity() {
                 var settings by rememberSaveable { mutableStateOf(false) }
                 var showApps by rememberSaveable { mutableStateOf(false) }
                 var setup by rememberSaveable { mutableStateOf(false) }
+                if (lock.locked) {
+                    LockedScreen(lock)
+                    return@MaterialTheme
+                }
                 val state by inspector.state.collectAsStateWithLifecycle()
                 val phase by capture.phase.collectAsStateWithLifecycle()
                 val managed by capture.alwaysOn.collectAsStateWithLifecycle()
@@ -182,7 +207,7 @@ class MainActivity : ComponentActivity() {
                     SetupScreen(device, ::openVpnSettings, ::openSecuritySettings, ::addTile) { setup = false }
                 } else if (settings && !review) {
                     BackHandler { settings = false }
-                    SettingsScreen(container, preferences, phase, state.selected, { showApps = true },
+                    SettingsScreen(container, lock, preferences, phase, state.selected, { showApps = true },
                         { setup = true }, { wizard = true }, ::openVpnSettings, ::openSecuritySettings) { settings = false }
                 } else {
                     InspectorScreen(
