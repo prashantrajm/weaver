@@ -1,4 +1,4 @@
-package com.weaver.android
+package com.weaver.android.https
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -13,6 +13,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import com.weaver.android.settings.Options
 
 internal enum class DebugTarget(val title: String, val instructions: String) {
     NATIVE("Native", "In your application module, use src/debug. Rebuild the debug variant."),
@@ -32,14 +35,20 @@ internal const val DEBUG_MANIFEST = """<manifest xmlns:android="http://schemas.a
     <application android:networkSecurityConfig="@xml/debug_trust" />
 </manifest>"""
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DeveloperHelper(back: () -> Unit) {
     var target by rememberSaveable { mutableStateOf(DebugTarget.NATIVE) }
-    Surface {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                navigationIcon = { IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                title = { Text("Developer helper") },
+            )
+        },
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            TextButton(back) { Text("Back to settings") }
-            Text("Developer helper", style = MaterialTheme.typography.headlineMedium)
             Text("For debug builds of your own app. This lets the build trust user-installed CAs, including Weaver’s. Keep release settings unchanged.")
             Options(DebugTarget.entries, target, true, { it.title }) { target = it }
             Text(target.instructions)

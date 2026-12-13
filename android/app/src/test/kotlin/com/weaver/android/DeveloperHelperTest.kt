@@ -1,5 +1,8 @@
 package com.weaver.android
 
+import com.weaver.android.https.DEBUG_MANIFEST
+import com.weaver.android.https.DEBUG_TRUST
+import com.weaver.android.https.DebugTarget
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.*
 import org.junit.Test

@@ -1,5 +1,6 @@
 package com.weaver.android
 
+import com.weaver.android.rules.appRows
 import com.weaver.data.BypassRule
 import com.weaver.data.LearnedRule
 import com.weaver.model.ConnectionLabel

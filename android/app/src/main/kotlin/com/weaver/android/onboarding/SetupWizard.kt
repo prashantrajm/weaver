@@ -1,4 +1,4 @@
-package com.weaver.android
+package com.weaver.android.onboarding
 
 import android.app.Activity
 import android.content.Intent
@@ -18,6 +18,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.weaver.android.AppContainer
+import com.weaver.android.R
+import com.weaver.android.https.CertificatePanel
 
 internal enum class SetupStep(val heading: String) {
     VPN("Allow a local VPN"), HTTPS("Choose what to capture"),
@@ -91,7 +94,7 @@ internal fun SetupWizard(
                         }
                         SetupStep.NETWORK -> {
                             Text("Weaver captures IPv4 and IPv6 traffic in this profile. Work profiles may have a separate VPN. Private DNS can limit host names.")
-                            Text("HTTP/3 uses QUIC. With HTTPS inspection on, blocking QUIC encourages a retry over TCP. Some clients may not retry. Change this in Settings.")
+                            Text("HTTP/3 uses QUIC. With HTTPS inspection on, blocking QUIC encourages a retry over TCP. Some clients may not retry. Change this in the HTTPS tab.")
                             Button({ step = SetupStep.BATTERY }) { Text("Continue") }
                         }
                         SetupStep.BATTERY -> {
@@ -106,9 +109,9 @@ internal fun SetupWizard(
                             Button({ step = SetupStep.FINISH }) { Text("Continue") }
                         }
                         SetupStep.FINISH -> {
-                            Text(if (enabled) "Confirm Start, then visit https://example.com in a browser that accepts user certificates. Return to Traffic and look for HTTPS request decrypted. Open the connection to inspect its requests."
-                                else "Confirm Start, open a browser and load a page. Return to Traffic to see the connection. You can add HTTPS inspection later in Settings.")
-                            Text("If a page was already open, reload it in a fresh tab. You can rerun this guide from Settings.")
+                            Text(if (enabled) "Confirm Start, then visit https://example.com in a browser that accepts user certificates. Return to Traffic and look for HTTPS request decrypted. Open the browser there to see each request."
+                                else "Confirm Start, open a browser and load a page. Return to Traffic to see the connection. You can add HTTPS inspection later from the HTTPS tab.")
+                            Text("If a page was already open, reload it in a fresh tab. You can rerun this guide from the HTTPS tab.")
                             Button(finish) { Text("Review and start capture") }
                         }
                     }
