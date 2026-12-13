@@ -199,6 +199,8 @@ private fun SetupScreen(
     var working by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<Int?>(null) }
     var exported by remember { mutableStateOf<Int?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    var trust by remember { mutableStateOf<TrustCheck?>(null) }
     val status by remember(container, revision) {
         certificateStatuses(container.certificateFile, container.authority)
     }.collectAsStateWithLifecycle(
@@ -255,6 +257,20 @@ private fun SetupScreen(
                 if (status.plan == CaPlan.Reuse) {
                     InstallGuide(exported, onOpenSecurity) {
                         scope.launch { exported = exportCertificate(container.certificateFile, container.downloads) }
+                    }
+                    TrustCheckSection(checking, trust) {
+                        if (!checking) {
+                            checking = true
+                            trust = null
+                            scope.launch {
+                                trust = runTrustSelfTest(
+                                    container.authority, container.pipeline, container.chainTrust,
+                                    resolve = container.resolveHost, roots = container.serverRoots,
+                                )
+                                checking = false
+                                revision++
+                            }
+                        }
                     }
                 }
                 HorizontalDivider()
@@ -397,5 +413,20 @@ private fun PassthroughSection(policy: com.weaver.data.PassthroughPolicy) {
         androidx.compose.material3.OutlinedButton(onClick = policy::forget) {
             Text(stringResource(R.string.forget_learned, learned.size))
         }
+    }
+}
+
+@Composable
+private fun TrustCheckSection(checking: Boolean, result: TrustCheck?, onRun: () -> Unit) {
+    Text(stringResource(R.string.trust_title), style = MaterialTheme.typography.titleSmall)
+    Text(stringResource(R.string.trust_description, SELF_TEST_HOST), style = MaterialTheme.typography.bodySmall)
+    androidx.compose.material3.OutlinedButton(onClick = onRun, enabled = !checking) {
+        Text(stringResource(if (checking) R.string.trust_running else R.string.trust_run))
+    }
+    result?.let {
+        Text(
+            stringResource(it.message()),
+            color = if (it == TrustCheck.VERIFIED) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+        )
     }
 }

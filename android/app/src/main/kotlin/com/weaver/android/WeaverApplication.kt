@@ -42,6 +42,12 @@ internal class AppContainer(application: Application) {
 
     val decryption = DecryptionSetting(application)
 
+    /** Tests replace these; the native engine and Android trust store are unavailable on the JVM. */
+    var pipeline = PipelineRunner { ca, signer, roots, address, host -> bridge.Bridge.selfTest(ca, signer, roots, address, host) }
+    var chainTrust: ChainTrust = PlatformChainTrust
+    var serverRoots: () -> ByteArray = ::systemRootsPem
+    var resolveHost: (String) -> java.net.InetAddress = java.net.InetAddress::getByName
+
     val passthrough by lazy { PassthroughPolicy(PrefsRuleStorage(application)) }
 
     var downloads: DownloadsWriter = MediaStoreDownloads(application.contentResolver)

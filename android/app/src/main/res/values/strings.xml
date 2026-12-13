@@ -134,6 +134,15 @@ Weaver checks each server’s certificate against Android’s system certificate
     <string name="learned_entry">%1$s · %2$s</string>
     <string name="learned_unknown_app">Unknown app</string>
     <string name="forget_learned">Forget learned (%1$d)</string>
+    <string name="trust_title">Trust check</string>
+    <string name="trust_description">Sends one request to %1$s through Weaver’s decryption pipeline, then asks Android whether it trusts the certificate Weaver presented. Capture does not need to be on.</string>
+    <string name="trust_run">Run trust check</string>
+    <string name="trust_running">Checking…</string>
+    <string name="trust_verified">Verified. Android trusts Weaver’s certificate for apps that accept user-installed certificates.</string>
+    <string name="trust_not_trusted">Android does not trust Weaver’s certificate yet. Install it, then check again.</string>
+    <string name="trust_other_anchor">Android accepted the chain through a different certificate. Review the installed certificates.</string>
+    <string name="trust_pipeline_failed">The check could not finish. Check the network connection and try again.</string>
+    <string name="trust_not_ready">Create a current certificate first.</string>
     <string name="cert_limit">This check cannot tell whether an app trusts the certificate.</string>
     <string name="requests">Requests (%1$d)</string>
     <string name="awaiting_response">Waiting…</string>

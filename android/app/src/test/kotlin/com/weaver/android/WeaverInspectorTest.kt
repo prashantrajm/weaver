@@ -262,6 +262,26 @@ class WeaverInspectorTest {
         org.junit.Assert.assertTrue(container.passthrough.learned.value.isEmpty())
     }
 
+    @Test fun trustCheckRunsOnRequestAndReportsAndroidsVerdict() {
+        container.pipeline = PipelineRunner { ca, _, _, _, _ -> pem(ca) }
+        container.serverRoots = { ByteArray(0) }
+        container.resolveHost = { java.net.InetAddress.getByAddress(byteArrayOf(192.toByte(), 0, 2, 1)) }
+        var trusted = false
+        container.chainTrust = ChainTrust { chain, _ ->
+            if (!trusted) throw java.security.cert.CertificateException("not installed")
+            chain
+        }
+        container.authority.ensure()
+        openSetupAndAwait(R.string.trust_run)
+        compose.onNodeWithText(text(R.string.trust_run)).performScrollTo().performClick()
+        awaitText(text(R.string.trust_not_trusted))
+        compose.onNodeWithText(text(R.string.trust_not_trusted)).performScrollTo().assertIsDisplayed()
+        trusted = true
+        compose.onNodeWithText(text(R.string.trust_run)).performScrollTo().performClick()
+        awaitText(text(R.string.trust_verified))
+        compose.onNodeWithText(text(R.string.trust_verified)).performScrollTo().assertIsDisplayed()
+    }
+
     @Test fun failureExplanationIsScopedToTheSelectedConnection() {
         seedHistory()
         val explanation = compose.activity.getString(R.string.failure_no_transfer)
