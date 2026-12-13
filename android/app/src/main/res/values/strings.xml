@@ -68,4 +68,18 @@
     <string name="add_tile">Add Weaver tile</string>
     <string name="tile_added">Weaver is in Quick Settings.</string>
     <string name="tile_manual">Open Quick Settings, tap Edit and add Weaver.</string>
+    <string name="cert_title">Public certificate</string>
+    <string name="cert_checking">Checking certificate…</string>
+    <string name="cert_missing">Weaver has no local certificate. Metadata capture works without one.</string>
+    <string name="cert_malformed">The local certificate file is damaged or in an unsupported format.</string>
+    <string name="cert_unreadable">Weaver could not read the local certificate file.</string>
+    <string name="cert_current">The certificate is within its validity period.</string>
+    <string name="cert_expired">The local certificate has expired.</string>
+    <string name="cert_future">The validity period has not started yet.</string>
+    <string name="cert_user">Found in Android’s user certificate store.</string>
+    <string name="cert_system">Found in Android’s system certificate store.</string>
+    <string name="cert_unknown">Found in Android’s certificate store. The source is unknown.</string>
+    <string name="cert_absent">No matching certificate found in Android’s certificate store.</string>
+    <string name="cert_unavailable">Weaver could not check Android’s certificate store.</string>
+    <string name="cert_limit">This check cannot tell whether an app trusts the certificate.</string>
 </resources>

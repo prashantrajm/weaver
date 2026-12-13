@@ -74,6 +74,26 @@ class WeaverInspectorTest {
         compose.onNodeWithText("example.reader").assertIsDisplayed()
     }
 
+    @Test fun setupRechecksLocalCertificateWithoutCreatingOrReplacingIt() {
+        val file = compose.activity.noBackupFilesDir.resolve("public.der")
+        val missing = compose.activity.getString(R.string.cert_missing)
+        compose.onNodeWithText("Setup").performClick()
+        awaitText(missing)
+        compose.onNodeWithText(missing).performScrollTo().assertIsDisplayed()
+        org.junit.Assert.assertFalse(file.exists())
+        compose.onNodeWithText("Back to traffic").performScrollTo().performClick()
+        file.writeText("damaged")
+        try {
+            compose.onNodeWithText("Setup").performClick()
+            val malformed = compose.activity.getString(R.string.cert_malformed)
+            awaitText(malformed)
+            compose.onNodeWithText(malformed).performScrollTo().assertIsDisplayed()
+            org.junit.Assert.assertEquals("damaged", file.readText())
+        } finally {
+            file.delete()
+        }
+    }
+
     @Test fun inspectSampleAndReturnToSearch() {
         seedHistory()
         compose.onNodeWithText("By domain").performClick()

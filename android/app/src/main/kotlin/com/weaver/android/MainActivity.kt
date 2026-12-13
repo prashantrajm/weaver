@@ -22,6 +22,9 @@ import androidx.activity.viewModels
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -165,6 +168,11 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun SetupScreen(device: String, onReviewVpn: () -> Unit, addTile: () -> Unit, onBack: () -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val status by remember(context) { certificateStatuses(context) }.collectAsStateWithLifecycle(
+        initialValue = CertificateStatus(R.string.cert_checking),
+        minActiveState = Lifecycle.State.RESUMED,
+    )
     val type = MaterialTheme.typography
     Surface {
         Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
@@ -192,6 +200,13 @@ private fun SetupScreen(device: String, onReviewVpn: () -> Unit, addTile: () -> 
                 Text(stringResource(R.string.vpn_description))
                 Button(onClick = onReviewVpn) {
                     Text(stringResource(R.string.vpn_settings))
+                }
+                HorizontalDivider()
+                Text(stringResource(R.string.cert_title), style = type.titleMedium)
+                Text(stringResource(status.local))
+                status.store?.let { store ->
+                    Text(stringResource(store))
+                    Text(stringResource(R.string.cert_limit), style = type.bodySmall)
                 }
             }
         }
