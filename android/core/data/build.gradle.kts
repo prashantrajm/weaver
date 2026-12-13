@@ -21,6 +21,7 @@ dependencies {
     api(project(":core:model"))
     api(libs.coroutines)
     implementation(libs.room.runtime)
+    implementation(libs.bouncycastle.pkix)
     ksp(libs.room.compiler)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

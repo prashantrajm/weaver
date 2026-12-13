@@ -19,6 +19,12 @@ android {
 
     testOptions.unitTests.isIncludeAndroidResources = true
 
+    // BouncyCastle's three jars ship identical license and OSGi metadata.
+    packaging.resources {
+        pickFirsts += "META-INF/LICENSE.md"
+        excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true

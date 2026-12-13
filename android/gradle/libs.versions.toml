@@ -17,6 +17,7 @@ compose-bom = "androidx.compose:compose-bom:2026.11.01"
 compose-material3 = { module = "androidx.compose.material3:material3" }
 activity-compose = "androidx.activity:activity-compose:1.13.0"
 junit = "junit:junit:4.13.2"
+bouncycastle-pkix = "org.bouncycastle:bcpkix-jdk18on:1.87"
 
 [plugins]
 android-library = { id = "com.android.library", version.ref = "agp" }
