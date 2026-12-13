@@ -26,6 +26,7 @@ internal interface InspectorSession {
     suspend fun clear()
     fun exchanges(connectionId: Long): Flow<List<Exchange>> = kotlinx.coroutines.flow.flowOf(emptyList())
     suspend fun body(exchange: Long, response: Boolean): ByteArray? = null
+    suspend fun messages(exchange: Long): List<com.weaver.data.SocketMessage> = emptyList()
 }
 
 internal const val LIVE_LIMIT = 1000
@@ -68,5 +69,8 @@ internal class AppContainer(application: Application) {
 
         override suspend fun body(exchange: Long, response: Boolean) =
             withContext(Dispatchers.IO) { store.bodies.read(LIVE_SESSION, exchange, response) }
+
+        override suspend fun messages(exchange: Long) =
+            withContext(Dispatchers.IO) { store.bodies.readMessages(LIVE_SESSION, exchange) }
     }
 }

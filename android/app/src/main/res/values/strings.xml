@@ -155,6 +155,9 @@ Weaver checks each server’s certificate against Android’s system certificate
     <string name="binary_body">Binary body · %1$,d B</string>
     <string name="encoded_body">Encoded with %1$s. Weaver cannot preview it yet.</string>
     <string name="partial_body">Partial preview. Full size: %1$,d B</string>
+    <string name="messages">WebSocket messages (%1$d)</string>
+    <string name="refresh">Refresh</string>
+    <string name="socket_closed">Closed</string>
     <string name="failure_no_transfer">Weaver recorded no data in either direction before the connection failed.</string>
     <string name="failure_sent_only">Weaver recorded outgoing data but no reply before the connection failed.</string>
     <string name="failure_received">Weaver recorded incoming data before the connection failed.</string>

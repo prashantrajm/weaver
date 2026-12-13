@@ -104,4 +104,6 @@ internal class TrafficViewModel(private val session: InspectorSession) : ViewMod
     }
 
     suspend fun body(exchange: Long, response: Boolean): ByteArray? = session.body(exchange, response)
+
+    suspend fun messages(exchange: Long) = session.messages(exchange)
 }

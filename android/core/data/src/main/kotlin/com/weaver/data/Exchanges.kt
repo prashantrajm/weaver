@@ -55,6 +55,9 @@ internal interface Exchanges {
     suspend fun clear(session: String)
 }
 
+/** One WebSocket message. [payload] may be shorter than [size]. Opcode 1 text, 2 binary, 8 close. */
+class SocketMessage(val fromApp: Boolean, val opcode: Int, val payload: ByteArray, val size: Long)
+
 /**
  * Captured bodies in app-private, never-backed-up storage. The engine already
  * caps each body, and [append] enforces the same cap in case of a bug.
@@ -81,6 +84,43 @@ class BodyStore(private val root: File, private val limit: Long = 1L shl 20) {
         file(session, exchange, response).takeIf { it.isFile }?.readBytes()
     } catch (_: IOException) {
         null
+    }
+
+    /** Blocking. Appends a whole record or nothing, within the same per-exchange limit. */
+    @Synchronized
+    fun appendMessage(session: String, exchange: Long, message: SocketMessage): Boolean = try {
+        val target = dir(session).resolve("$exchange.ws")
+        target.parentFile?.mkdirs()
+        val record = java.nio.ByteBuffer.allocate(14 + message.payload.size)
+            .put(if (message.fromApp) 1 else 0).put(message.opcode.toByte())
+            .putLong(message.size).putInt(message.payload.size).put(message.payload).array()
+        if (target.length() + record.size > limit) false
+        else {
+            FileOutputStream(target, true).use { it.write(record) }
+            true
+        }
+    } catch (_: IOException) {
+        false
+    }
+
+    /** Blocking. Stops at the first damaged record. */
+    fun readMessages(session: String, exchange: Long): List<SocketMessage> {
+        val bytes = try {
+            dir(session).resolve("$exchange.ws").takeIf { it.isFile }?.readBytes()
+        } catch (_: IOException) {
+            null
+        } ?: return emptyList()
+        val buffer = java.nio.ByteBuffer.wrap(bytes)
+        val out = mutableListOf<SocketMessage>()
+        while (buffer.remaining() >= 14) {
+            val fromApp = buffer.get() == 1.toByte()
+            val opcode = buffer.get().toInt()
+            val size = buffer.getLong()
+            val length = buffer.getInt()
+            if (length < 0 || length > buffer.remaining()) break
+            out += SocketMessage(fromApp, opcode, ByteArray(length).also { buffer.get(it) }, size)
+        }
+        return out
     }
 
     @Synchronized

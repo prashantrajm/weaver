@@ -384,6 +384,11 @@ func (s *session) serveHTTP1(client, upstream net.Conn, scheme string) error {
 		}
 		exchange := s.request(req, scheme)
 		keepUserAgent(req.Header)
+		websocket := isWebSocket(req.Header)
+		if websocket {
+			// Without compression extensions, frames can be read as sent.
+			req.Header.Del("Sec-WebSocket-Extensions")
+		}
 		body := s.tap(req.Body, exchange, false)
 		req.Body = body
 		written := make(chan error, 1)
@@ -414,9 +419,17 @@ func (s *session) serveHTTP1(client, upstream net.Conn, scheme string) error {
 				return err
 			}
 			body.end()
-			// WebSocket and other upgrades continue as an opaque byte stream.
-			stats := &counters{}
-			return relay(s.ctx, &bufferedConn{client, cr}, &bufferedConn{upstream, ur}, false, stats, func() {})
+			var app, server net.Conn = &bufferedConn{client, cr}, &bufferedConn{upstream, ur}
+			if websocket && isWebSocket(resp.Header) {
+				app = &wsConn{app, &wsParser{emit: func(op int, payload []byte, size int64) {
+					s.e.listener.Message(s.id, exchange, true, op, payload, size)
+				}}}
+				server = &wsConn{server, &wsParser{emit: func(op int, payload []byte, size int64) {
+					s.e.listener.Message(s.id, exchange, false, op, payload, size)
+				}}}
+			}
+			// Other upgrades continue as an opaque byte stream.
+			return relay(s.ctx, app, server, false, &counters{}, func() {})
 		}
 		resp.Body = s.tap(resp.Body, exchange, true)
 		err = resp.Write(client)

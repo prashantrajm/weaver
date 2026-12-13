@@ -39,6 +39,9 @@ type Listener interface {
 	Head(id, exchange int64, response bool, status int64, method, url, protocol, headers string)
 	// Body delivers at most the first MiB of each body. end reports the full size.
 	Body(id, exchange int64, response bool, chunk []byte, total int64, end bool)
+	// Message reports one WebSocket message: opcode 1 text, 2 binary, 8 close.
+	// payload holds at most 64 KiB; size is the full length.
+	Message(id, exchange int64, fromApp bool, opcode int, payload []byte, size int64)
 }
 
 type Engine struct {

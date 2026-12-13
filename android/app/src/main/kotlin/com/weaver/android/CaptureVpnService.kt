@@ -15,6 +15,7 @@ import bridge.Listener
 import com.weaver.data.BodyStore
 import com.weaver.data.CaptureWriter
 import com.weaver.data.PassthroughPolicy
+import com.weaver.data.SocketMessage
 import com.weaver.data.record
 import com.weaver.model.Connection
 import com.weaver.model.ConnectionLabel
@@ -294,13 +295,21 @@ internal class MetadataListener(
             if (response) e.copy(responseBytes = total, responseComplete = true)
             else e.copy(requestBytes = total, requestComplete = true)
         } ?: return
-        if (updated.responseComplete) exchanges.remove(exchange)
+        if (updated.responseComplete && updated.status != 101) exchanges.remove(exchange)
         writer.offer(updated)
+    }
+
+    override fun message(id: Long, exchange: Long, fromApp: Boolean, opcode: Long, payload: ByteArray?, size: Long) {
+        val current = exchanges[exchange] ?: return
+        bodies?.appendMessage(LIVE_SESSION, current.id, SocketMessage(fromApp, opcode.toInt(), payload ?: ByteArray(0), size))
     }
 
     override fun progress(id: Long, sent: Long, received: Long, closed: Boolean, failed: Boolean) {
         val flow = (if (closed) active.remove(id) else active[id]) ?: return
-        if (closed) health?.close(':' in flow.row.remote.address, received, failed)
+        if (closed) {
+            health?.close(':' in flow.row.remote.address, received, failed)
+            exchanges.values.removeIf { it.connectionId == flow.row.id }
+        }
         writer.offer(flow.row.copy(
             bytesSent = sent,
             bytesReceived = received,

@@ -282,6 +282,25 @@ class WeaverInspectorTest {
         compose.onNodeWithText(text(R.string.trust_verified)).performScrollTo().assertIsDisplayed()
     }
 
+    @Test fun upgradedRequestsListWebSocketMessages() {
+        seedHistory()
+        val socket = Exchange(
+            1, 88, 1000, "GET", "https://news.example/live", "HTTP/1.1", "Upgrade: websocket\n",
+            status = 101, responseHeaders = "Upgrade: websocket\n", responseComplete = true,
+        )
+        runBlocking {
+            container.store.record(LIVE_SESSION) { it.offer(socket) }
+            container.store.bodies.appendMessage(LIVE_SESSION, 88, com.weaver.data.SocketMessage(true, 1, "subscribe".toByteArray(), 9))
+            container.store.bodies.appendMessage(LIVE_SESSION, 88, com.weaver.data.SocketMessage(false, 2, byteArrayOf(1), 4096))
+        }
+        compose.onNodeWithText("news.example").performClick()
+        awaitText(compose.activity.getString(R.string.requests, 1))
+        compose.onNodeWithText("GET 101 · /live").performScrollTo().performClick()
+        awaitText("→ subscribe")
+        compose.onNodeWithText(compose.activity.getString(R.string.messages, 2)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("← " + compose.activity.getString(R.string.binary_body, 4096)).performScrollTo().assertIsDisplayed()
+    }
+
     @Test fun failureExplanationIsScopedToTheSelectedConnection() {
         seedHistory()
         val explanation = compose.activity.getString(R.string.failure_no_transfer)

@@ -68,6 +68,22 @@ class ExchangeStoreTest {
         assertArrayEquals("other".toByteArray(), bodies.read("b", 1, false))
     }
 
+    @Test fun socketMessagesRoundTripWithinTheLimit() {
+        val bodies = BodyStore(folder.root, limit = 64)
+        assertTrue(bodies.appendMessage("a", 1, SocketMessage(true, 1, "hi".toByteArray(), 2)))
+        assertTrue(bodies.appendMessage("a", 1, SocketMessage(false, 2, byteArrayOf(0, 1), 70_000)))
+        assertFalse(bodies.appendMessage("a", 1, SocketMessage(false, 1, ByteArray(40), 40)))
+        val read = bodies.readMessages("a", 1)
+        assertEquals(listOf(true to 1, false to 2), read.map { it.fromApp to it.opcode })
+        assertEquals("hi", read[0].payload.decodeToString())
+        assertEquals(70_000L, read[1].size)
+        folder.root.listFiles()!!.single().resolve("1.ws").appendBytes(byteArrayOf(1, 1, 0))
+        assertEquals(2, bodies.readMessages("a", 1).size)
+        assertTrue(bodies.readMessages("a", 2).isEmpty())
+        bodies.clear("a")
+        assertTrue(bodies.readMessages("a", 1).isEmpty())
+    }
+
     @Test fun rejectsImpossibleValues() {
         for (bad in listOf({ request.copy(status = 42) }, { request.copy(responseBytes = -1) })) {
             assertTrue(runCatching(bad).isFailure)

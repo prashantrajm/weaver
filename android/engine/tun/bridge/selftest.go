@@ -24,7 +24,8 @@ func (*quietListener) Decide(int64, string) bool                           { ret
 func (l *quietListener) Classified(_ int64, _, _ string, label int)        { l.label = label }
 func (*quietListener) Head(int64, int64, bool, int64, string, string, string, string) {
 }
-func (*quietListener) Body(int64, int64, bool, []byte, int64, bool) {}
+func (*quietListener) Body(int64, int64, bool, []byte, int64, bool)   {}
+func (*quietListener) Message(int64, int64, bool, int, []byte, int64) {}
 
 const selfTestTimeout = 20 * time.Second
 

@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.weaver.data.SocketMessage
 import com.weaver.model.ConnectionLabel
 import com.weaver.traffic.BodyPreview
 import com.weaver.traffic.ExchangeRow
@@ -48,6 +49,7 @@ internal fun InspectorScreen(
     reviewed: () -> Unit,
     decrypt: Boolean = false,
     loadBody: suspend (Long, Boolean) -> ByteArray? = { _, _ -> null },
+    loadMessages: suspend (Long) -> List<SocketMessage> = { emptyList() },
     onSetup: () -> Unit,
 ) {
     val scroll = rememberLazyListState()
@@ -107,7 +109,7 @@ internal fun InspectorScreen(
             if (dropped > 0) Text(stringResource(R.string.dropped, dropped), color = MaterialTheme.colorScheme.error)
             HorizontalDivider()
             if (state.selected != null) {
-                ConnectionDetail(state.selected, state.exchanges, loadBody, content) { select(null) }
+                ConnectionDetail(state.selected, state.exchanges, loadBody, loadMessages, content) { select(null) }
                 return@Column
             }
             LazyColumn(state = scroll, modifier = content, contentPadding = PaddingValues(vertical = 12.dp)) {
@@ -217,6 +219,7 @@ private fun ConnectionDetail(
     row: TrafficRow,
     exchanges: List<ExchangeRow>,
     loadBody: suspend (Long, Boolean) -> ByteArray?,
+    loadMessages: suspend (Long) -> List<SocketMessage>,
     modifier: Modifier,
     back: () -> Unit,
 ) {
@@ -247,13 +250,17 @@ private fun ConnectionDetail(
         if (exchanges.isNotEmpty()) {
             HorizontalDivider()
             Text(stringResource(R.string.requests, exchanges.size), style = MaterialTheme.typography.titleMedium)
-            exchanges.forEach { ExchangeItem(it, loadBody) }
+            exchanges.forEach { ExchangeItem(it, loadBody, loadMessages) }
         }
     }
 }
 
 @Composable
-private fun ExchangeItem(exchange: ExchangeRow, loadBody: suspend (Long, Boolean) -> ByteArray?) {
+private fun ExchangeItem(
+    exchange: ExchangeRow,
+    loadBody: suspend (Long, Boolean) -> ByteArray?,
+    loadMessages: suspend (Long) -> List<SocketMessage>,
+) {
     var open by rememberSaveable(exchange.id) { mutableStateOf(false) }
     OutlinedCard(Modifier.fillMaxWidth().clickable { open = !open }) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -270,10 +277,33 @@ private fun ExchangeItem(exchange: ExchangeRow, loadBody: suspend (Long, Boolean
                     Body(exchange, false, exchange.requestHeaders, exchange.requestBytes, loadBody)
                     Text(stringResource(R.string.response_headers), style = MaterialTheme.typography.labelLarge)
                     Text(exchange.responseHeaders ?: stringResource(R.string.awaiting_response), style = MaterialTheme.typography.bodySmall)
-                    if (exchange.complete) Body(exchange, true, exchange.responseHeaders, exchange.responseBytes, loadBody)
+                    if (exchange.status == 101) Messages(exchange.id, loadMessages)
+                    else if (exchange.complete) Body(exchange, true, exchange.responseHeaders, exchange.responseBytes, loadBody)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun Messages(exchange: Long, loadMessages: suspend (Long) -> List<SocketMessage>) {
+    var refresh by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val messages by produceState<List<SocketMessage>?>(null, exchange, refresh) { value = loadMessages(exchange) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            stringResource(R.string.messages, messages?.size ?: 0),
+            style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = { refresh++ }) { Text(stringResource(R.string.refresh)) }
+    }
+    messages?.forEach { message ->
+        val arrow = if (message.fromApp) "→" else "←"
+        val text = when (message.opcode) {
+            1 -> message.payload.decodeToString() + if (message.payload.size < message.size) " …" else ""
+            8 -> stringResource(R.string.socket_closed)
+            else -> stringResource(R.string.binary_body, message.size)
+        }
+        Text("$arrow $text", style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
     }
 }
 

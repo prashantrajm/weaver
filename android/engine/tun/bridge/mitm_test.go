@@ -63,6 +63,10 @@ func (r *recorder) Body(_, exchange int64, response bool, chunk []byte, total in
 	r.add(event{kind: "body", exchange: exchange, response: response, chunk: bytes.Clone(chunk), total: total, end: end})
 }
 
+func (r *recorder) Message(_, exchange int64, fromApp bool, opcode int, payload []byte, size int64) {
+	r.add(event{kind: "message", exchange: exchange, response: !fromApp, status: int64(opcode), chunk: bytes.Clone(payload), total: size})
+}
+
 func (r *recorder) snapshot() []event {
 	r.mu.Lock()
 	defer r.mu.Unlock()

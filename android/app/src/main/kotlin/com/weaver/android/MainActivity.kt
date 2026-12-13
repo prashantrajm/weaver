@@ -161,7 +161,7 @@ class MainActivity : ComponentActivity() {
                         inspector::clear, inspector::observe, phase, dropped,
                         ::requestCapture, { command(CaptureVpnService.STOP) },
                         review, { setup = false; review = false },
-                        decrypt = decrypt, loadBody = inspector::body,
+                        decrypt = decrypt, loadBody = inspector::body, loadMessages = inspector::messages,
                     ) { setup = true }
                 }
             }
