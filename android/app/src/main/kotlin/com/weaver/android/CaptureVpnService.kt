@@ -108,7 +108,7 @@ class CaptureVpnService : VpnService() {
     }
 
     private suspend fun capture(health: CaptureHealth?) {
-        container.store.record(LIVE_SESSION) { writer ->
+        container.store.record(LIVE_SESSION, com.weaver.data.Retention()) { writer ->
             coroutineScope {
                 val connectivity = getSystemService(ConnectivityManager::class.java)
                 val listener = MetadataListener(

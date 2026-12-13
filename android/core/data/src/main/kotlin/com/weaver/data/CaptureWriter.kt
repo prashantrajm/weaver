@@ -15,14 +15,28 @@ import kotlinx.coroutines.selects.select
 import kotlin.time.TimeSource
 
 /** One producer scope per session. Returning normally drains all accepted snapshots. */
-suspend fun ConnectionStore.record(session: String, produce: suspend (CaptureWriter) -> Unit) {
+suspend fun ConnectionStore.record(session: String, retention: Retention? = null, produce: suspend (CaptureWriter) -> Unit) = whileIdle {
     require(session.isNotBlank())
     val owners = sessionOwners()
+    retention?.let { pruneDrained(session, it) }
     CaptureWriter().run(
-        produce,
+        { writer ->
+            coroutineScope {
+                val maintenance = retention?.let { caps ->
+                    launch(Dispatchers.IO) {
+                        while (true) {
+                            kotlinx.coroutines.delay(60_000)
+                            pruneClosed(session, caps)
+                        }
+                    }
+                }
+                try { produce(writer) } finally { maintenance?.cancel() }
+            }
+        },
         { batch -> write(session, batch.map(owners::resolve)) },
         { batch -> writeExchanges(session, batch) },
     )
+    if (retention != null) pruneDrained(session, retention)
 }
 
 class CaptureWriter internal constructor(capacity: Int = 1024) {

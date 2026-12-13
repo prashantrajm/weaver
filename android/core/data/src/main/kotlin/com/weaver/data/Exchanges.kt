@@ -130,8 +130,40 @@ class BodyStore(private val root: File, private val limit: Long = 1L shl 20) {
         return out
     }
 
+    internal fun sizes(session: String): Map<Long, Long> {
+        val sizes = mutableMapOf<Long, Long>()
+        for (file in dir(session).listFiles().orEmpty()) {
+            val id = file.nameWithoutExtension.toLongOrNull() ?: continue
+            sizes[id] = (sizes[id] ?: 0L) + file.length()
+        }
+        return sizes
+    }
+
+    // Best effort on flash storage. Overwrite and sync before unlinking.
+    internal fun erase(session: String, ids: Set<Long>?, scrub: Boolean) {
+        if (ids?.isEmpty() == true) return
+        val directory = dir(session)
+        if (!directory.exists()) return
+        val files = directory.listFiles() ?: throw IOException("Cannot read captured files")
+        val zeros = ByteArray(8192)
+        for (file in files) {
+            if (ids != null && file.nameWithoutExtension.toLongOrNull() !in ids) continue
+            if (scrub) java.io.RandomAccessFile(file, "rw").use { output ->
+                var remaining = output.length()
+                while (remaining > 0) {
+                    val count = minOf(remaining, zeros.size.toLong()).toInt()
+                    output.write(zeros, 0, count)
+                    remaining -= count
+                }
+                output.fd.sync()
+            }
+            if (!file.delete() && file.exists()) throw IOException("Cannot delete captured file")
+        }
+        if (ids == null) directory.delete()
+    }
+
     @Synchronized
     fun clear(session: String) {
-        dir(session).deleteRecursively()
+        erase(session, null, false)
     }
 }

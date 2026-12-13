@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import java.io.Closeable
+import kotlinx.coroutines.sync.Mutex
 
 @Entity(
     tableName = "connections",
@@ -82,6 +83,7 @@ internal interface Connections {
     ],
 )
 internal abstract class CaptureDatabase : RoomDatabase() {
+    abstract fun history(): HistoryDao
     abstract fun connections(): Connections
     abstract fun exchanges(): Exchanges
 }
@@ -130,10 +132,26 @@ class ConnectionStore private constructor(
         db.connections().write(batch.map { it.stored(session) })
     }
 
-    suspend fun clear(session: String) {
-        db.connections().clear(session)
-        db.exchanges().clear(session)
-        bodies.clear(session)
+    private val exclusive = Mutex()
+    private val history = History(db, bodies)
+
+    internal suspend fun <T> whileIdle(action: suspend () -> T): T {
+        check(exclusive.tryLock()) { "Stop capture before changing history" }
+        return try { action() } finally { exclusive.unlock() }
+    }
+
+    suspend fun clear(session: String, scope: HistoryScope = HistoryScope.All, scrub: Boolean = false) =
+        whileIdle { history.clear(session, scope, scrub) }
+
+    suspend fun prune(session: String, caps: Retention, now: Long = System.currentTimeMillis()) =
+        whileIdle { history.prune(session, caps, now, live = false) }
+
+    internal suspend fun pruneDrained(session: String, caps: Retention) {
+        history.prune(session, caps, System.currentTimeMillis(), live = false)
+    }
+
+    internal suspend fun pruneClosed(session: String, caps: Retention) {
+        history.prune(session, caps, System.currentTimeMillis(), live = true)
     }
 
     override fun close() = db.close()
