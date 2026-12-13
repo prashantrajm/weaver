@@ -200,7 +200,7 @@ internal class MetadataListener(
     private val health: CaptureHealth? = null,
     private val onReady: () -> Unit,
 ) : Listener {
-    private data class Active(val row: Connection, val started: Long)
+    private data class Active(val row: Connection, val started: Long, val label: ConnectionLabel? = null)
     private val active = ConcurrentHashMap<Long, Active>()
     private val sequence = AtomicLong(System.currentTimeMillis() * 1_000_000L)
 
@@ -225,13 +225,30 @@ internal class MetadataListener(
         writer.offer(row)
     }
 
+    // Interception is not installed yet, so the engine never asks.
+    override fun decide(id: Long, host: String) = false
+
+    override fun classified(id: Long, serverName: String, alpn: String, label: Long) {
+        val flow = active[id] ?: return
+        val updated = flow.copy(
+            row = flow.row.copy(serverName = serverName.ifBlank { null }, alpn = alpn.ifBlank { null }),
+            label = engineLabel(label),
+        )
+        active[id] = updated
+        writer.offer(updated.row.copy(label = updated.label ?: ConnectionLabel.IN_PROGRESS))
+    }
+
+    override fun head(id: Long, exchange: Long, response: Boolean, status: Long, method: String, url: String, protocol: String, headers: String) = Unit
+    override fun body(id: Long, exchange: Long, response: Boolean, chunk: ByteArray?, total: Long, end: Boolean) = Unit
+
     override fun progress(id: Long, sent: Long, received: Long, closed: Boolean, failed: Boolean) {
         val flow = (if (closed) active.remove(id) else active[id]) ?: return
         if (closed) health?.close(':' in flow.row.remote.address, received, failed)
         writer.offer(flow.row.copy(
             bytesSent = sent,
             bytesReceived = received,
-            label = when {
+            // The engine's classification explains a failure better than FAILED alone.
+            label = flow.label ?: when {
                 failed -> ConnectionLabel.FAILED
                 closed -> ConnectionLabel.PASSTHROUGH
                 else -> ConnectionLabel.IN_PROGRESS
@@ -239,4 +256,17 @@ internal class MetadataListener(
             durationMillis = if (closed) SystemClock.elapsedRealtime() - flow.started else null,
         ))
     }
+}
+
+/** Maps bridge label constants. Unknown values stay unlabelled. */
+internal fun engineLabel(value: Long): ConnectionLabel? = when (value) {
+    bridge.Bridge.LabelDecrypted -> ConnectionLabel.DECRYPTED
+    bridge.Bridge.LabelHTTP -> ConnectionLabel.HTTP
+    bridge.Bridge.LabelPassthrough -> ConnectionLabel.PASSTHROUGH
+    bridge.Bridge.LabelCARejected -> ConnectionLabel.CA_REJECTED
+    bridge.Bridge.LabelSuspectedPinning -> ConnectionLabel.SUSPECTED_PINNING
+    bridge.Bridge.LabelProtocolError -> ConnectionLabel.PROTOCOL_ERROR
+    bridge.Bridge.LabelUpstreamCertInvalid -> ConnectionLabel.UPSTREAM_CERT_INVALID
+    bridge.Bridge.LabelUpstreamTLSFailed -> ConnectionLabel.FAILED
+    else -> null
 }

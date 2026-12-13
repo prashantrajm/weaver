@@ -42,4 +42,27 @@ class MetadataListenerTest {
             assertTrue(rows.all { it.durationMillis != null })
         }
     }
+
+    @Test fun engineClassificationNamesTheServerAndKeepsItsLabel() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        ConnectionStore.open(app).use { store ->
+            store.record(LIVE_SESSION) { writer ->
+                val listener = MetadataListener(writer, app.getSystemService(ConnectivityManager::class.java), { true }) {}
+                assertEquals(false, listener.decide(1, "api.example"))
+                listener.opened(1, 6, "192.0.2.1", 51000, "192.0.2.5", 443, "")
+                listener.opened(2, 6, "192.0.2.1", 51001, "192.0.2.6", 443, "")
+                listener.classified(1, "api.example", "h2", bridge.Bridge.LabelCARejected)
+                listener.classified(2, "", "", 99)
+                listener.progress(1, 10, 0, true, true)
+                listener.progress(2, 10, 20, true, false)
+            }
+            val rows = store.observe(LIVE_SESSION).first().associateBy { it.remote.address }
+            val rejected = rows.getValue("192.0.2.5")
+            assertEquals(ConnectionLabel.CA_REJECTED, rejected.label)
+            assertEquals("api.example", rejected.serverName)
+            assertEquals("h2", rejected.alpn)
+            assertEquals(ConnectionLabel.PASSTHROUGH, rows.getValue("192.0.2.6").label)
+            assertEquals(null, rows.getValue("192.0.2.6").serverName)
+        }
+    }
 }

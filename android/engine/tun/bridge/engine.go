@@ -1,5 +1,7 @@
-// Package bridge runs a device-local IP stack. Only connection metadata crosses
-// the Android boundary. No proxy port is exposed and TLS stays end-to-end.
+// Package bridge runs a device-local IP stack. By default only connection
+// metadata crosses the Android boundary and TLS stays end-to-end. Decryption
+// starts only after Android installs a CA through SetInterception and then
+// approves each connection through Listener.Decide. No proxy port is exposed.
 package bridge
 
 import (
@@ -31,6 +33,12 @@ type Listener interface {
 	Ready()
 	Opened(id int64, protocol int, source string, sourcePort int, destination string, destinationPort int, dnsHint string)
 	Progress(id, sent, received int64, closed, failed bool)
+	// Decide is asked once per classified TCP stream while interception is on.
+	Decide(id int64, host string) bool
+	Classified(id int64, serverName, alpn string, label int)
+	Head(id, exchange int64, response bool, status int64, method, url, protocol, headers string)
+	// Body delivers at most the first MiB of each body. end reports the full size.
+	Body(id, exchange int64, response bool, chunk []byte, total int64, end bool)
 }
 
 type Engine struct {
@@ -46,6 +54,8 @@ type Engine struct {
 	jobs       sync.WaitGroup
 	started    atomic.Bool
 	stalled    atomic.Bool
+	mitm       atomic.Pointer[interceptor]
+	exchanges  atomic.Int64
 }
 
 func NewEngine(listener Listener) *Engine {
@@ -261,6 +271,13 @@ func (e *Engine) accept(tuple stack.TransportEndpointID, local net.Conn, datagra
 		}()
 		if ctx.Err() != nil || !dst.Addr().IsGlobalUnicast() || dst.Port() == 0 {
 			return
+		}
+		if m := e.mitm.Load(); m != nil && !datagram {
+			var handled bool
+			local, handled, failed = e.intercept(ctx, id, m, local, dst.String(), &stats)
+			if handled {
+				return
+			}
 		}
 		remote, err := e.connect(network, dst.String())
 		if err != nil {

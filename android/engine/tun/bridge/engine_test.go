@@ -31,6 +31,10 @@ func (l *events) Ready()           { close(l.ready) }
 func (l *events) Opened(_ int64, _ int, _ string, _ int, host string, _ int, _ string) {
 	l.open <- host
 }
+func (l *events) Decide(int64, string) bool                                      { return false }
+func (l *events) Classified(int64, string, string, int)                          {}
+func (l *events) Head(int64, int64, bool, int64, string, string, string, string) {}
+func (l *events) Body(int64, int64, bool, []byte, int64, bool)                   {}
 func (l *events) Progress(_, sent, received int64, closed, _ bool) {
 	if closed {
 		l.closed <- [2]int64{sent, received}
