@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.weaver.data.record
 import kotlinx.coroutines.runBlocking
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,6 +22,21 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "en-rUS-w411dp-h891dp")
 class WeaverInspectorTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    private val keys = MemoryCaKeys()
+    private val container get() = (compose.activity.application as WeaverApplication).container
+
+    @Before fun useSoftwareKeys() {
+        container.caKeys = keys
+    }
+
+    private fun text(id: Int) = compose.activity.getString(id)
+
+    private fun openSetupAndAwait(id: Int) {
+        compose.onNodeWithText("Setup").performClick()
+        awaitText(text(id))
+        compose.onNodeWithText(text(id)).performScrollTo().assertIsDisplayed()
+    }
 
     private fun awaitText(text: String) {
         compose.waitUntil(5000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
@@ -92,6 +108,52 @@ class WeaverInspectorTest {
         } finally {
             file.delete()
         }
+    }
+
+    @Test fun setupCreatesTheCaOnlyWhenAsked() {
+        val file = container.certificateFile
+        openSetupAndAwait(R.string.cert_create_hint)
+        org.junit.Assert.assertFalse(file.exists())
+        org.junit.Assert.assertEquals(0, keys.created)
+        compose.onNodeWithText(text(R.string.cert_replace_note)).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.cert_create)).performScrollTo().performClick()
+        awaitText(text(R.string.cert_current))
+        compose.onNodeWithText(text(R.string.cert_current)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.cert_create)).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.cert_replace)).assertDoesNotExist()
+        org.junit.Assert.assertEquals(1, keys.created)
+        org.junit.Assert.assertTrue(file.isFile)
+
+        // Revisiting Setup reuses the pair.
+        val bytes = file.readBytes()
+        compose.onNodeWithText("Back to traffic").performScrollTo().performClick()
+        openSetupAndAwait(R.string.cert_current)
+        compose.onNodeWithText(text(R.string.cert_create)).assertDoesNotExist()
+        org.junit.Assert.assertArrayEquals(bytes, file.readBytes())
+        org.junit.Assert.assertEquals(1, keys.created)
+    }
+
+    @Test fun setupExplainsALostKeyAndReplacesOnRequest() {
+        container.authority.ensure()
+        val old = container.certificateFile.readBytes()
+        keys.pair = null
+        openSetupAndAwait(R.string.cert_key_missing)
+        compose.onNodeWithText(text(R.string.cert_replace_note)).performScrollTo().assertIsDisplayed()
+        org.junit.Assert.assertArrayEquals(old, container.certificateFile.readBytes())
+        compose.onNodeWithText(text(R.string.cert_replace)).performScrollTo().performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText(text(R.string.cert_key_missing)).fetchSemanticsNodes().isEmpty() }
+        awaitText(text(R.string.cert_current))
+        compose.onNodeWithText(text(R.string.cert_replace)).assertDoesNotExist()
+        org.junit.Assert.assertEquals(2, keys.created)
+        org.junit.Assert.assertFalse(old.contentEquals(container.certificateFile.readBytes()))
+    }
+
+    @Test fun setupOffersNoActionWhenTheKeystoreFails() {
+        keys.failing = true
+        openSetupAndAwait(R.string.cert_keystore_unavailable)
+        compose.onNodeWithText(text(R.string.cert_create)).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.cert_replace)).assertDoesNotExist()
+        org.junit.Assert.assertFalse(container.certificateFile.exists())
     }
 
     @Test fun failureExplanationIsScopedToTheSelectedConnection() {

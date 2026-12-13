@@ -1,6 +1,10 @@
 package com.weaver.android
 
 import android.app.Application
+import android.os.Build
+import com.weaver.data.AndroidCaKeyStore
+import com.weaver.data.CaKeyStore
+import com.weaver.data.CertificateAuthority
 import com.weaver.data.ConnectionStore
 import com.weaver.model.Connection
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +30,13 @@ internal class AppContainer(application: Application) {
     val store by lazy { ConnectionStore.open(application) }
 
     val capture = CaptureStatus()
+
+    val certificateFile = application.noBackupFilesDir.resolve("public.der")
+
+    /** Tests replace this before first use of [authority]; Robolectric has no AndroidKeyStore. */
+    var caKeys: CaKeyStore = AndroidCaKeyStore()
+
+    val authority by lazy { CertificateAuthority(certificateFile, caKeys, Build.MODEL) }
 
     val live = object : InspectorSession {
         @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)

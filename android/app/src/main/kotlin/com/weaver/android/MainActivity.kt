@@ -23,6 +23,11 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.annotation.StringRes
+import com.weaver.data.CaPlan
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.compose.runtime.mutableStateOf
@@ -168,11 +173,28 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun SetupScreen(device: String, onReviewVpn: () -> Unit, addTile: () -> Unit, onBack: () -> Unit) {
-    val context = LocalContext.current.applicationContext
-    val status by remember(context) { certificateStatuses(context) }.collectAsStateWithLifecycle(
+    val container = (LocalContext.current.applicationContext as WeaverApplication).container
+    val scope = rememberCoroutineScope()
+    var revision by remember { mutableIntStateOf(0) }
+    var working by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<Int?>(null) }
+    val status by remember(container, revision) {
+        certificateStatuses(container.certificateFile, container.authority)
+    }.collectAsStateWithLifecycle(
         initialValue = CertificateStatus(R.string.cert_checking),
         minActiveState = Lifecycle.State.RESUMED,
     )
+    val prepare: () -> Unit = {
+        if (!working) {
+            working = true
+            failure = null
+            scope.launch {
+                failure = prepareCertificate(container.authority)
+                working = false
+                revision++
+            }
+        }
+    }
     val type = MaterialTheme.typography
     Surface {
         Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
@@ -208,7 +230,28 @@ private fun SetupScreen(device: String, onReviewVpn: () -> Unit, addTile: () -> 
                     Text(stringResource(store))
                     Text(stringResource(R.string.cert_limit), style = type.bodySmall)
                 }
+                CertificateAction(status.plan, working, failure, prepare)
             }
         }
+    }
+}
+
+@Composable
+private fun CertificateAction(plan: CaPlan?, working: Boolean, @StringRes failure: Int?, onPrepare: () -> Unit) {
+    plan?.let { planMessage(it) }?.let { Text(stringResource(it)) }
+    val label = when (plan) {
+        CaPlan.Create -> R.string.cert_create
+        is CaPlan.Replace -> R.string.cert_replace
+        else -> null
+    }
+    if (plan is CaPlan.Replace) Text(stringResource(R.string.cert_replace_note), style = MaterialTheme.typography.bodySmall)
+    if (label != null) {
+        Button(onClick = onPrepare, enabled = !working) {
+            Text(stringResource(if (working) R.string.cert_working else label))
+        }
+    }
+    // A blocked plan already explains the same failure.
+    failure?.takeIf { it != plan?.let(::planMessage) }?.let {
+        Text(stringResource(it), color = MaterialTheme.colorScheme.error)
     }
 }
