@@ -1,5 +1,5 @@
 {
-  "originHash" : "787a3f8cd11ad879589672def88cf13b68c32d53e380033b4f9ca3cb117d2036",
+  "originHash" : "fa4b4ef92e9dd9703cef34a9cefc1ca6198b5d64f23be6b4a708d42e561a4090",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -8,6 +8,15 @@
       "state" : {
         "revision" : "4603a8036d921ea999fadb742931546c341f4bd7",
         "version" : "1.35.0"
+      }
+    },
+    {
+      "identity" : "rive-ios",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/rive-app/rive-ios.git",
+      "state" : {
+        "revision" : "964cdee02262651f991a5bd21703f546d804e393",
+        "version" : "6.32.0"
       }
     },
     {

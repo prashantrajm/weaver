@@ -26,6 +26,8 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-certificates.git", from: "1.5.0"),
         .package(url: "https://github.com/apple/swift-crypto.git", from: "3.8.0"),
         .package(url: "https://github.com/swift-server/async-http-client.git", from: "1.21.0"),
+        // Plays captured Rive (.riv) animations in the body preview.
+        .package(url: "https://github.com/rive-app/rive-ios.git", from: "6.32.0"),
     ],
     targets: [
         .target(
@@ -47,7 +49,10 @@ let package = Package(
         // and iOS apps. UI-framework-agnostic SwiftUI helpers only — no views.
         .target(
             name: "InspectorKit",
-            dependencies: ["WeaverCore"],
+            dependencies: [
+                "WeaverCore",
+                .product(name: "RiveRuntime", package: "rive-ios"),
+            ],
             path: "apps/shared/InspectorKit"
         ),
         // iOS app UI (SwiftUI, Liquid Glass, iOS 26+). Sources are wrapped in
