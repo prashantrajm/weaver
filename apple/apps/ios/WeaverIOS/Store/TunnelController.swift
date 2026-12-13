@@ -93,11 +93,26 @@ final class TunnelController: ObservableObject {
     }
 
     /// Install (if needed) and start the tunnel.
+    ///
+    /// iOS allows one enabled VPN configuration at a time: starting another
+    /// app's VPN quietly disables ours, and it stays disabled after that VPN
+    /// stops (`NEVPNError.configurationDisabled`). So reload the saved
+    /// configuration first, re-enable it when needed, and retry once if the
+    /// system still reports it disabled or stale.
     func start() async {
-        if manager == nil { guard await install() else { return } }
+        await refresh()
+        if manager?.isEnabled != true { guard await install() else { return } }
         do {
             try manager?.connection.startVPNTunnel()
             self.lastError = nil
+        } catch let error as NEVPNError where error.code == .configurationDisabled || error.code == .configurationStale {
+            guard await install() else { return }
+            do {
+                try manager?.connection.startVPNTunnel()
+                self.lastError = nil
+            } catch {
+                self.lastError = "Start failed: \(error.localizedDescription)"
+            }
         } catch {
             self.lastError = "Start failed: \(error.localizedDescription)"
         }
