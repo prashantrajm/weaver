@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
@@ -34,6 +35,7 @@ const selfTestTimeout = 20 * time.Second
 // is its name. It returns the PEM chain Weaver presented, for Android to
 // check with its own trust store. Errors mean the pipeline itself failed.
 func SelfTest(caDER []byte, signer CASigner, rootsPEM []byte, address, host string) ([]byte, error) {
+	caDER, rootsPEM = bytes.Clone(caDER), bytes.Clone(rootsPEM)
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM(rootsPEM) {
 		return nil, errors.New("no server roots")

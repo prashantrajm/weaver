@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -62,7 +63,11 @@ type interceptor struct {
 // SetInterception enables decryption for new connections. caDER is the public
 // CA certificate, signer holds its Keystore key, and rootsPEM holds the
 // system CAs used to validate servers, as a default-configured app would.
+//
+// gomobile lends Java byte arrays only for the duration of the call, and a
+// parsed certificate keeps pointing into its input, so both are copied.
 func (e *Engine) SetInterception(caDER []byte, signer CASigner, rootsPEM []byte) error {
+	caDER, rootsPEM = bytes.Clone(caDER), bytes.Clone(rootsPEM)
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM(rootsPEM) {
 		return errors.New("no server roots")
@@ -152,6 +157,11 @@ func upstreamName(sni string, dst net.Addr) string {
 // caller should pass the connection through unchanged instead.
 func (s *session) interceptTLS(m *interceptor, client net.Conn, dst string, hello clientHello) (handled bool, err error) {
 	protocols, ok := offeredProtocols(hello.alpn)
+	if _, port, _ := net.SplitHostPort(dst); len(hello.alpn) == 0 && port != "443" {
+		// Without ALPN only the port hints at HTTP. Elsewhere it is more likely
+		// DNS over TLS (853), push (5228) or another protocol Weaver cannot relay.
+		ok = false
+	}
 	if !ok {
 		s.e.listener.Classified(s.id, hello.sni, strings.Join(hello.alpn, ","), LabelPassthrough)
 		return false, nil

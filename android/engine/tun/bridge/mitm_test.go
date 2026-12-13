@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/pem"
 	"fmt"
 	"io"
 	"net"
@@ -125,6 +126,12 @@ type harness struct {
 // newHarness intercepts one app connection to upstream, a real test server.
 func newHarness(t *testing.T, upstream *httptest.Server, decrypt bool, wrap ...func(net.Conn) net.Conn) *harness {
 	t.Helper()
+	return newHarnessAt(t, upstream, decrypt, "198.51.100.7:443", wrap...)
+}
+
+// newHarnessAt is newHarness for an app connecting to dst.
+func newHarnessAt(t *testing.T, upstream *httptest.Server, decrypt bool, dst string, wrap ...func(net.Conn) net.Conn) *harness {
+	t.Helper()
 	m, ca := newTestMinter(t)
 	m.now = time.Now
 	rec := &recorder{decrypt: decrypt}
@@ -144,7 +151,7 @@ func newHarness(t *testing.T, upstream *httptest.Server, decrypt bool, wrap ...f
 	h := &harness{t: t, engine: engine, rec: rec, ca: ca, app: app, done: make(chan [2]bool, 1),
 		replay: make(chan net.Conn, 1), cancel: cancel, appRoot: ca.pool()}
 	go func() {
-		conn, handled, failed := engine.intercept(ctx, 1, &interceptor{mint: m, roots: roots}, local, "198.51.100.7:443", &counters{})
+		conn, handled, failed := engine.intercept(ctx, 1, &interceptor{mint: m, roots: roots}, local, dst, &counters{})
 		h.replay <- conn
 		h.done <- [2]bool{handled, failed}
 		if handled {
@@ -461,5 +468,53 @@ func TestIdleConnectionsClosedLaterAreNotCalledPinning(t *testing.T) {
 		if e.label == LabelSuspectedPinning {
 			t.Fatal("a preconnected socket closed late was labelled pinning")
 		}
+	}
+}
+
+// gomobile frees Java byte arrays after the call returns. Interception must
+// not keep pointing into them, or every later leaf is built from garbage.
+func TestInterceptionCopiesBorrowedBytes(t *testing.T) {
+	ca := newSoftwareCA(t, time.Now().Add(-time.Hour), time.Now().Add(time.Hour*24*365))
+	upstream := tlsServer(t, false, func(http.ResponseWriter, *http.Request) {})
+	der := bytes.Clone(ca.der)
+	roots := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: upstream.Certificate().Raw})
+	engine := NewEngine(&recorder{})
+	if err := engine.SetInterception(der, ca, roots); err != nil {
+		t.Fatal(err)
+	}
+	for i := range der {
+		der[i] = 0xAA
+	}
+	for i := range roots {
+		roots[i] = 0
+	}
+	leaf, err := engine.mitm.Load().mint.certificate("example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := leaf.Leaf.Verify(x509.VerifyOptions{DNSName: "example.com", Roots: ca.pool()}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTLSWithoutALPNOffPort443PassesThrough(t *testing.T) {
+	upstream := tlsServer(t, false, func(http.ResponseWriter, *http.Request) {})
+	for _, dst := range []string{"198.51.100.7:853", "198.51.100.7:5228"} {
+		h := newHarnessAt(t, upstream, true, dst)
+		go h.app.Write(captureHello(t, &tls.Config{ServerName: "dns.example"}))
+		if handled, _ := h.wait(); handled || h.rec.label() != LabelPassthrough {
+			t.Fatalf("%s: handled=%v label=%d", dst, handled, h.rec.label())
+		}
+	}
+	// On 443 a hello without ALPN is still HTTPS and is decrypted.
+	h := newHarness(t, upstream, true)
+	conn := h.tlsClient()
+	fmt.Fprint(conn, "GET / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n")
+	if _, err := http.ReadResponse(bufio.NewReader(conn), nil); err != nil {
+		t.Fatal(err)
+	}
+	h.wait()
+	if h.rec.label() != LabelDecrypted {
+		t.Fatalf("label %d", h.rec.label())
 	}
 }
