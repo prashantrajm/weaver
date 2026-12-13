@@ -207,10 +207,37 @@ func (s *session) interceptTLS(m *interceptor, client net.Conn, dst string, hell
 	}
 	s.e.listener.Classified(s.id, hello.sni, negotiated, LabelDecrypted)
 	s.host = name
+	app := &readCounter{Conn: server}
+	accepted := time.Now()
 	if negotiated == "h2" {
-		return true, s.serveHTTP2(server, upstream)
+		err = s.serveHTTP2(app, upstream)
+	} else {
+		err = s.serveHTTP1(app, upstream, "https")
 	}
-	return true, s.serveHTTP1(server, upstream, "https")
+	if app.read.Load() == 0 && time.Since(accepted) < pinningWindow {
+		// TLS succeeded, then the app hung up without a request: typical of
+		// pinning in the app. It stays a suspicion, never a certainty.
+		s.e.listener.Classified(s.id, hello.sni, negotiated, LabelSuspectedPinning)
+		return true, errSuspectedPinning
+	}
+	return true, err
+}
+
+// pinningWindow is how soon after the handshake a silent close counts as suspected pinning.
+var pinningWindow = 2 * time.Second
+
+var errSuspectedPinning = errors.New("app closed after the TLS handshake without sending data")
+
+// readCounter records whether the app sent any application data.
+type readCounter struct {
+	net.Conn
+	read atomic.Int64
+}
+
+func (c *readCounter) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	c.read.Add(int64(n))
+	return n, err
 }
 
 // handshakeLabel separates CA rejection from Weaver's own protocol failures.

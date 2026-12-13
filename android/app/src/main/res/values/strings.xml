@@ -22,6 +22,7 @@
     <string name="suspected_pinning">Possible certificate pinning</string>
     <string name="protocol_error">Protocol error</string>
     <string name="quic_blocked">QUIC blocked · app uses TCP</string>
+    <string name="learned_passthrough">Passed through · app rejected the certificate earlier</string>
     <string name="invalid_cert">Invalid server certificate</string>
     <string name="application">App</string>
     <string name="remote">Remote endpoint</string>
@@ -117,6 +118,22 @@
 Weaver saves headers and up to 1 MiB of each body on this device so you can inspect them. It does not upload them. Clear history to delete them.
 
 Weaver checks each server’s certificate against Android’s system certificates before decrypting. Apps that reject Weaver’s certificate are passed through unchanged.</string>
+    <string name="passthrough_title">Never decrypt</string>
+    <string name="passthrough_description">Matching traffic stays end-to-end encrypted. Use *.example.com for a domain and its subdomains, or an app’s package name.</string>
+    <string name="passthrough_input">Host or package name</string>
+    <string name="add_host">Add host</string>
+    <string name="add_app">Add app</string>
+    <string name="invalid_host">Enter a host such as api.example.com or *.example.com.</string>
+    <string name="invalid_app">Enter a package name such as com.example.app.</string>
+    <string name="rule_host">Host · %1$s</string>
+    <string name="rule_app">App · %1$s</string>
+    <string name="remove">Remove</string>
+    <string name="learned_title">Learned</string>
+    <string name="learned_description">When an app rejects Weaver’s certificate for a host, Weaver passes that app and host through from then on so the app keeps working.</string>
+    <string name="learned_none">Nothing learned yet.</string>
+    <string name="learned_entry">%1$s · %2$s</string>
+    <string name="learned_unknown_app">Unknown app</string>
+    <string name="forget_learned">Forget learned (%1$d)</string>
     <string name="cert_limit">This check cannot tell whether an app trusts the certificate.</string>
     <string name="requests">Requests (%1$d)</string>
     <string name="awaiting_response">Waiting…</string>

@@ -5,6 +5,7 @@ import android.os.Build
 import com.weaver.data.AndroidCaKeyStore
 import com.weaver.data.CaKeyStore
 import com.weaver.data.CertificateAuthority
+import com.weaver.data.PassthroughPolicy
 import com.weaver.data.ConnectionStore
 import com.weaver.model.Connection
 import com.weaver.model.Exchange
@@ -40,6 +41,8 @@ internal class AppContainer(application: Application) {
     var caKeys: CaKeyStore = AndroidCaKeyStore()
 
     val decryption = DecryptionSetting(application)
+
+    val passthrough by lazy { PassthroughPolicy(PrefsRuleStorage(application)) }
 
     var downloads: DownloadsWriter = MediaStoreDownloads(application.contentResolver)
 

@@ -22,6 +22,8 @@ enum class ConnectionLabel {
     PROTOCOL_ERROR, UPSTREAM_CERT_INVALID, FAILED,
     /** UDP 443 held back while decrypting so the app falls back to TCP. */
     QUIC_BLOCKED,
+    /** Passed through because this app rejected Weaver's CA for this host before. */
+    LEARNED_PASSTHROUGH,
 }
 
 /** Immutable snapshot. Elapsed times use the same monotonic clock within a session. */

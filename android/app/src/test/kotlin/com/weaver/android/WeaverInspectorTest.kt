@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextClearance
 import com.weaver.data.record
 import kotlinx.coroutines.runBlocking
 import androidx.compose.ui.test.assertIsEnabled
@@ -233,6 +234,32 @@ class WeaverInspectorTest {
         compose.onNodeWithText("Back to traffic").performScrollTo().performClick()
         compose.onNodeWithText("forecast.example").performClick()
         compose.onNodeWithText(title).assertDoesNotExist()
+    }
+
+    @Test fun passthroughRulesCanBeAddedRemovedAndLearnedPairsForgotten() {
+        container.passthrough.learn(10123, "pinned.example")
+        openSetupAndAwait(R.string.passthrough_title)
+        compose.onNodeWithText(compose.activity.getString(R.string.rule_app, "com.android.vending")).performScrollTo().assertIsDisplayed()
+        val input = compose.onNode(hasSetTextAction() and androidx.compose.ui.test.hasText(text(R.string.passthrough_input)))
+        input.performScrollTo().performTextInput("not a host")
+        compose.onNodeWithText(text(R.string.add_host)).performScrollTo().performClick()
+        compose.onNodeWithText(text(R.string.invalid_host)).performScrollTo().assertIsDisplayed()
+        input.performTextClearance()
+        input.performTextInput("*.Bank.Example")
+        compose.onNodeWithText(text(R.string.add_host)).performClick()
+        val rule = compose.activity.getString(R.string.rule_host, "*.bank.example")
+        compose.onNodeWithText(rule).performScrollTo().assertIsDisplayed()
+        org.junit.Assert.assertEquals(
+            com.weaver.data.PassthroughPolicy.Reason.BYPASS,
+            container.passthrough.reason(1, emptyList(), "api.bank.example"),
+        )
+        compose.onAllNodesWithText(text(R.string.remove))[0].performScrollTo().performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.rule_app, "com.android.vending")).assertDoesNotExist()
+
+        compose.onNodeWithText(compose.activity.getString(R.string.learned_entry, "UID 10123", "pinned.example")).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.forget_learned, 1)).performScrollTo().performClick()
+        compose.onNodeWithText(text(R.string.learned_none)).performScrollTo().assertIsDisplayed()
+        org.junit.Assert.assertTrue(container.passthrough.learned.value.isEmpty())
     }
 
     @Test fun failureExplanationIsScopedToTheSelectedConnection() {

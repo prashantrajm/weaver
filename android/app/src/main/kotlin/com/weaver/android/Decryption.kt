@@ -7,6 +7,7 @@ import bridge.Engine
 import com.weaver.data.CaPlan
 import com.weaver.data.CaResult
 import com.weaver.data.CertificateAuthority
+import com.weaver.data.RuleStorage
 import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.Signature
@@ -28,6 +29,12 @@ internal class DecryptionSetting(context: Context) {
     private companion object {
         const val KEY = "decrypt"
     }
+}
+
+internal class PrefsRuleStorage(context: Context) : RuleStorage {
+    private val prefs = context.getSharedPreferences("passthrough", Context.MODE_PRIVATE)
+    override fun read(key: String): Set<String>? = prefs.getStringSet(key, null)
+    override fun write(key: String, values: Set<String>) = prefs.edit { putStringSet(key, values) }
 }
 
 /** Signs with the Keystore handle. The private key material stays in Keystore. */

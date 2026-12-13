@@ -324,6 +324,7 @@ private fun ConnectionLabel.title() = when (this) {
     ConnectionLabel.UPSTREAM_CERT_INVALID -> stringResource(R.string.invalid_cert)
     ConnectionLabel.FAILED -> stringResource(R.string.failed)
     ConnectionLabel.QUIC_BLOCKED -> stringResource(R.string.quic_blocked)
+    ConnectionLabel.LEARNED_PASSTHROUGH -> stringResource(R.string.learned_passthrough)
 }
 
 private fun FailureDetail.explanation() = when (this) {

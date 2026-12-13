@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
@@ -260,6 +261,8 @@ private fun SetupScreen(
                 val decrypt by container.decryption.enabled.collectAsStateWithLifecycle()
                 val decrypting by container.capture.decrypting.collectAsStateWithLifecycle()
                 DecryptionSection(decrypt, decrypting, status.plan == CaPlan.Reuse, container.decryption::set)
+                HorizontalDivider()
+                PassthroughSection(container.passthrough)
             }
         }
     }
@@ -336,5 +339,63 @@ private fun DecryptionSection(enabled: Boolean, active: Boolean, available: Bool
                 androidx.compose.material3.TextButton(onClick = { asking = false }) { Text(stringResource(android.R.string.cancel)) }
             },
         )
+    }
+}
+
+@Composable
+private fun PassthroughSection(policy: com.weaver.data.PassthroughPolicy) {
+    val rules by policy.rules.collectAsStateWithLifecycle()
+    val learned by policy.learned.collectAsStateWithLifecycle()
+    var input by rememberSaveable { mutableStateOf("") }
+    var error by remember { mutableStateOf<Int?>(null) }
+    val type = MaterialTheme.typography
+    val add = { kind: com.weaver.data.BypassRule.Kind ->
+        val rule = com.weaver.data.BypassRule.parse(kind, input)
+        if (rule == null) {
+            error = if (kind == com.weaver.data.BypassRule.Kind.HOST) R.string.invalid_host else R.string.invalid_app
+        } else {
+            policy.add(rule)
+            input = ""
+            error = null
+        }
+    }
+    Text(stringResource(R.string.passthrough_title), style = type.titleMedium)
+    Text(stringResource(R.string.passthrough_description))
+    rules.forEach { rule ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(if (rule.kind == com.weaver.data.BypassRule.Kind.HOST) R.string.rule_host else R.string.rule_app, rule.value),
+                modifier = Modifier.weight(1f),
+            )
+            androidx.compose.material3.TextButton(onClick = { policy.remove(rule) }) { Text(stringResource(R.string.remove)) }
+        }
+    }
+    androidx.compose.material3.OutlinedTextField(
+        value = input,
+        onValueChange = { input = it; error = null },
+        label = { Text(stringResource(R.string.passthrough_input)) },
+        singleLine = true,
+        isError = error != null,
+        supportingText = error?.let { { Text(stringResource(it)) } },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        androidx.compose.material3.OutlinedButton(onClick = { add(com.weaver.data.BypassRule.Kind.HOST) }) { Text(stringResource(R.string.add_host)) }
+        androidx.compose.material3.OutlinedButton(onClick = { add(com.weaver.data.BypassRule.Kind.APP) }) { Text(stringResource(R.string.add_app)) }
+    }
+    Text(stringResource(R.string.learned_title), style = type.titleSmall)
+    Text(stringResource(R.string.learned_description), style = type.bodySmall)
+    if (learned.isEmpty()) {
+        Text(stringResource(R.string.learned_none), style = type.bodySmall)
+    } else {
+        learned.toList().takeLast(20).asReversed().forEach { rule ->
+            Text(
+                stringResource(R.string.learned_entry, rule.uid?.let { "UID $it" } ?: stringResource(R.string.learned_unknown_app), rule.host),
+                style = type.bodySmall,
+            )
+        }
+        androidx.compose.material3.OutlinedButton(onClick = policy::forget) {
+            Text(stringResource(R.string.forget_learned, learned.size))
+        }
     }
 }

@@ -425,3 +425,33 @@ func TestStripH3(t *testing.T) {
 		}
 	}
 }
+
+func TestSilentCloseAfterHandshakeIsSuspectedPinning(t *testing.T) {
+	upstream := tlsServer(t, false, func(http.ResponseWriter, *http.Request) {})
+	h := newHarness(t, upstream, true)
+	conn := h.tlsClient("http/1.1")
+	conn.Close()
+	if handled, failed := h.wait(); !handled || !failed {
+		t.Fatalf("handled=%v failed=%v", handled, failed)
+	}
+	events := h.rec.snapshot()
+	if last := events[len(events)-1]; last.kind != "classified" || last.label != LabelSuspectedPinning {
+		t.Fatalf("events %+v", events)
+	}
+}
+
+func TestIdleConnectionsClosedLaterAreNotCalledPinning(t *testing.T) {
+	defer func(old time.Duration) { pinningWindow = old }(pinningWindow)
+	pinningWindow = 50 * time.Millisecond
+	upstream := tlsServer(t, false, func(http.ResponseWriter, *http.Request) {})
+	h := newHarness(t, upstream, true)
+	conn := h.tlsClient("http/1.1")
+	time.Sleep(100 * time.Millisecond)
+	conn.Close()
+	h.wait()
+	for _, e := range h.rec.snapshot() {
+		if e.label == LabelSuspectedPinning {
+			t.Fatal("a preconnected socket closed late was labelled pinning")
+		}
+	}
+}

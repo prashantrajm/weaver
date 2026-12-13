@@ -14,6 +14,7 @@ import bridge.Engine
 import bridge.Listener
 import com.weaver.data.BodyStore
 import com.weaver.data.CaptureWriter
+import com.weaver.data.PassthroughPolicy
 import com.weaver.data.record
 import com.weaver.model.Connection
 import com.weaver.model.ConnectionLabel
@@ -105,6 +106,7 @@ class CaptureVpnService : VpnService() {
                 val connectivity = getSystemService(ConnectivityManager::class.java)
                 val listener = MetadataListener(
                     writer, connectivity, { protect(it) }, health, container.store.bodies,
+                    container.passthrough, packageLookup(),
                 ) { status.phase.compareAndSet(Phase.STARTING, Phase.RUNNING) }
                 val stack = Engine(listener)
                 engine = stack
@@ -157,6 +159,12 @@ class CaptureVpnService : VpnService() {
         }
     }
 
+    /** Cached per run. Package visibility can hide some members of a shared UID. */
+    private fun packageLookup(): (Int) -> List<String> {
+        val cache = ConcurrentHashMap<Int, List<String>>()
+        return { uid -> cache.getOrPut(uid) { packageManager.getPackagesForUid(uid)?.toList().orEmpty() } }
+    }
+
     private fun requestStop(revoked: Boolean) {
         stopping.set(true)
         if (revoked) status.phase.value = Phase.REVOKED
@@ -205,6 +213,8 @@ internal class MetadataListener(
     private val protectSocket: (Int) -> Boolean,
     private val health: CaptureHealth? = null,
     private val bodies: BodyStore? = null,
+    private val policy: PassthroughPolicy? = null,
+    private val packagesFor: (Int) -> List<String> = { emptyList() },
     private val onReady: () -> Unit,
 ) : Listener {
     private data class Active(val row: Connection, val started: Long, val label: ConnectionLabel? = null)
@@ -236,13 +246,27 @@ internal class MetadataListener(
         writer.offer(row)
     }
 
-    override fun decide(id: Long, host: String) = decrypt
+    override fun decide(id: Long, host: String): Boolean {
+        if (!decrypt) return false
+        val flow = active[id] ?: return false
+        val uid = flow.row.owner?.uid
+        val reason = policy?.reason(uid, uid?.let(packagesFor).orEmpty(), host) ?: return true
+        if (reason == PassthroughPolicy.Reason.LEARNED) {
+            active[id] = flow.copy(label = ConnectionLabel.LEARNED_PASSTHROUGH)
+        }
+        return false
+    }
 
     override fun classified(id: Long, serverName: String, alpn: String, label: Long) {
         val flow = active[id] ?: return
+        val mapped = engineLabel(label)
+        if (mapped == ConnectionLabel.CA_REJECTED || mapped == ConnectionLabel.SUSPECTED_PINNING) {
+            // Same host key the engine passes to decide: SNI, else the address.
+            policy?.learn(flow.row.owner?.uid, serverName.ifBlank { flow.row.remote.address })
+        }
         val updated = flow.copy(
             row = flow.row.copy(serverName = serverName.ifBlank { null }, alpn = alpn.ifBlank { null }),
-            label = engineLabel(label),
+            label = if (flow.label == ConnectionLabel.LEARNED_PASSTHROUGH && mapped == ConnectionLabel.PASSTHROUGH) flow.label else mapped,
         )
         active[id] = updated
         writer.offer(updated.row.copy(label = updated.label ?: ConnectionLabel.IN_PROGRESS))
