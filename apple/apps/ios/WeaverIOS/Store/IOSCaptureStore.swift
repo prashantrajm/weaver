@@ -6,11 +6,13 @@ import InspectorKit
 
 /// iOS session store — the `CaptureController` counterpart (same MVVM layer:
 /// WeaverCore → store → `InspectorViewModel` → thin views). Owns the CA, the
-/// capture backend, and the live flow list, and bridges backend events onto
-/// the main actor. The real backend is the NEPacketTunnelProvider extension
-/// (iOS-P0/P1); until it lands, `DemoCaptureBackend`
-/// feeds sample flows so the inspector UI is fully drivable — the UI labels
-/// this honestly.
+/// live flow list, and the capture settings.
+///
+/// Flows come from two places: the packet-tunnel extension (the primary path,
+/// read from the App Group by `TunnelCaptureReader` and handed in through
+/// `setTunnelFlows`), and the optional in-app Wi-Fi proxy (`LocalProxyBackend`).
+/// Capture settings are saved to the App Group so the extension applies the
+/// same bypass list, HTTP/3 policy and recording state.
 @MainActor
 final class IOSCaptureStore: ObservableObject {
 
@@ -24,14 +26,35 @@ final class IOSCaptureStore: ObservableObject {
     @Published private(set) var isRunning = false
     @Published private(set) var statusMessage = "Not running"
     @Published private(set) var trustStatus: TrustEvaluator.Status = .unknown
-    @Published var isRecording = true
-    @Published var blockHTTP3 = HTTP3Policy.blockHTTP3.value {
-        didSet { HTTP3Policy.blockHTTP3.value = blockHTTP3 }
+    @Published var isRecording: Bool {
+        didSet { sharedSettings?.isRecording = isRecording; publishSettings() }
+    }
+    @Published var blockHTTP3: Bool {
+        didSet {
+            HTTP3Policy.blockHTTP3.value = blockHTTP3
+            sharedSettings?.blockHTTP3 = blockHTTP3
+            publishSettings()
+        }
     }
 
-    // Hosts to tunnel without decryption (pinned/noisy). Shared with the backend.
+    // Hosts to tunnel without decryption (pinned/noisy). Shared with the
+    // in-app proxy here and with the tunnel extension via the App Group.
     let hostFilter = HostFilter()
     @Published private(set) var bypassList: [String] = []
+
+    /// Settings store shared with the tunnel extension (nil without the
+    /// App Group entitlement, e.g. in SwiftUI previews).
+    private let sharedSettings = AppGroup.identifier.flatMap(SharedCaptureSettings.init(appGroup:))
+
+    init() {
+        let settings = sharedSettings
+        isRecording = settings?.isRecording ?? true
+        blockHTTP3 = settings?.blockHTTP3 ?? HTTP3Policy.blockHTTP3.value
+        if let settings {
+            settings.apply(to: hostFilter)
+        }
+        bypassList = hostFilter.bypassPatterns
+    }
 
     /// Result of the last on-device self-test (real request through the proxy).
     @Published var selfTestState: SelfTestState = .idle
@@ -77,11 +100,8 @@ final class IOSCaptureStore: ObservableObject {
     }
 
     /// Shared App Group directory the tunnel extension reads the CA from.
-    static let appGroupID = "group.com.weaver.ios"
     static var sharedCADirectory: URL? {
-        FileManager.default
-            .containerURL(forSecurityApplicationGroupIdentifier: appGroupID)?
-            .appendingPathComponent("CA", isDirectory: true)
+        AppGroup.containerURL?.appendingPathComponent("CA", isDirectory: true)
     }
 
     private func exportCAToAppGroup(_ authority: CertificateAuthority) {
@@ -150,12 +170,23 @@ final class IOSCaptureStore: ObservableObject {
         let p = pattern.trimmingCharacters(in: .whitespaces)
         guard !p.isEmpty else { return }
         hostFilter.addBypass(p)
-        bypassList = hostFilter.bypassPatterns
+        bypassListDidChange()
     }
 
     func removeBypass(_ pattern: String) {
         hostFilter.removeBypass(pattern)
+        bypassListDidChange()
+    }
+
+    private func bypassListDidChange() {
         bypassList = hostFilter.bypassPatterns
+        sharedSettings?.bypassPatterns = bypassList
+        publishSettings()
+    }
+
+    /// Tell the tunnel extension to re-read the shared settings.
+    private func publishSettings() {
+        SharedCaptureSettings.post(SharedCaptureSettings.changedNotification)
     }
 
     // MARK: - Certificate trust
@@ -251,9 +282,9 @@ final class IOSCaptureStore: ObservableObject {
     }
 }
 
-/// Where captured flows come from. `LocalProxyBackend` (the in-app proxy) is the
-/// real backend today; the NEPacketTunnelProvider extension — automatic,
-/// backgrounded, zero-config capture — plugs in behind this same seam next.
+/// An in-process capture backend. `LocalProxyBackend` (the in-app Wi-Fi proxy)
+/// is the only one; the packet tunnel runs in its own extension process and is
+/// driven by `TunnelController` instead.
 @MainActor
 protocol CaptureBackend: AnyObject {
     var listenAddress: String { get }

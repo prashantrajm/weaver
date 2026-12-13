@@ -1,7 +1,6 @@
 import Foundation
+import WeaverCore
 
-/// App Group identifier shared by the app and the tunnel extension.
-let appGroupID = "group.com.weaver.ios"
 
 /// A captured connection record the extension writes to the App Group and the
 /// app reads for display. Iteration 1 captures at the connection level (no
@@ -28,11 +27,14 @@ final class SharedCaptureStore: @unchecked Sendable {
     private let url: URL
     private let queue = DispatchQueue(label: "com.weaver.capture.store")
     private var records: [TunnelCaptureRecord] = []
+    /// While off, new connections are not recorded; ones already listed keep
+    /// updating so their byte counts and closed state stay accurate.
+    private let isRecording: LockedFlag
 
-    init?() {
-        guard let container = FileManager.default
-            .containerURL(forSecurityApplicationGroupIdentifier: appGroupID) else { return nil }
+    init?(isRecording: LockedFlag) {
+        guard let container = AppGroup.containerURL else { return nil }
         self.url = container.appendingPathComponent("captures.json")
+        self.isRecording = isRecording
     }
 
     func upsert(_ record: TunnelCaptureRecord) {
@@ -40,6 +42,7 @@ final class SharedCaptureStore: @unchecked Sendable {
             if let i = self.records.firstIndex(where: { $0.id == record.id }) {
                 self.records[i] = record
             } else {
+                guard self.isRecording.value else { return }
                 self.records.append(record)
                 if self.records.count > Self.cap {
                     self.records.removeFirst(self.records.count - Self.cap)

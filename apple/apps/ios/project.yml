@@ -1,26 +1,33 @@
 name: Weaver
 options:
-  bundleIdPrefix: com.weaver
   deploymentTarget:
     iOS: "26.0"
   createIntermediateGroups: true
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Two build flavors from one project:
+# The Weaver iOS app plus its packet-tunnel extension (WeaverTunnel), which
+# captures and decrypts the device's traffic as an on-device VPN.
 #
-#  • App Store (default, this file): in-app loopback proxy + manual Wi-Fi proxy.
-#    NO Network Extension, NO tunnel target embedded, minimal entitlements — so
-#    it is not a "VPN app" under guideline 5.4 (Organization-only). Ships from an
-#    individual account.
+# Signing: both targets use the Network Extension (packet-tunnel-provider) and
+# App Group capabilities. Those require a team enrolled in the Apple Developer
+# Program; a free Apple ID cannot provision them.
 #
-#  • VPN build (future, needs an Organization account): automatic packet-tunnel
-#    capture. To enable, in the Weaver app target below:
-#      1. add back the dependency:   - target: WeaverTunnel
-#      2. swap entitlements:  CODE_SIGN_ENTITLEMENTS: App/Weaver-VPN.entitlements
-#      3. add the flag:       SWIFT_ACTIVE_COMPILATION_CONDITIONS: WEAVER_VPN
-#    The tunnel extension target (WeaverTunnel) and all VPN code stay in the
-#    repo; the flag gates the VPN UI/lifecycle in/out.
+# Set two environment variables before `xcodegen generate`:
+#   DEVELOPMENT_TEAM   your team ID
+#   WEAVER_BUNDLE_ID   a bundle ID you own, e.g. com.yourname.weaver
+# Bundle IDs are unique across all developers, so each team uses its own. The
+# extension becomes <WEAVER_BUNDLE_ID>.tunnel and the App Group
+# group.<WEAVER_BUNDLE_ID>; the Swift code reads the group from Info.plist
+# (WeaverAppGroup), so nothing else needs editing.
+#
+# Build with the `Weaver-iOS` scheme. The package also defines a `Weaver`
+# scheme (the macOS app), which cannot build for iOS.
 # ─────────────────────────────────────────────────────────────────────────────
+
+settings:
+  base:
+    WEAVER_BUNDLE_ID: ${WEAVER_BUNDLE_ID}
+    WEAVER_APP_GROUP: group.$(WEAVER_BUNDLE_ID)
 
 packages:
   Weaver:
@@ -37,12 +44,14 @@ targets:
     dependencies:
       - package: Weaver
         product: WeaverIOS
-      # VPN build: uncomment to embed the packet-tunnel extension.
-      # - target: WeaverTunnel
+      # Embeds the packet-tunnel extension in the app's PlugIns folder.
+      - target: WeaverTunnel
     info:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Weaver
+        # Read at runtime by WeaverCore's `AppGroup`.
+        WeaverAppGroup: $(WEAVER_APP_GROUP)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -59,20 +68,18 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        PRODUCT_BUNDLE_IDENTIFIER: com.weaver.ios
+        PRODUCT_BUNDLE_IDENTIFIER: $(WEAVER_BUNDLE_ID)
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "6.0"
-        # App Store build: minimal entitlements (no Network Extension / App Group).
-        # VPN build: swap to App/Weaver-VPN.entitlements (see header).
+        # Network Extension (packet tunnel) + App Group shared with the extension.
         CODE_SIGN_ENTITLEMENTS: App/Weaver.entitlements
         # Device builds: automatic signing with the team on this machine. The
         # simulator ignores signing. Override DEVELOPMENT_TEAM per-machine.
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
 
-  # Packet-tunnel VPN extension — kept in the repo for the future VPN build; NOT
-  # embedded in the App Store app (see header). Only shipped when re-added as a
-  # dependency of the Weaver target above.
+  # Packet-tunnel VPN extension: userspace TCP/IP stack + in-extension MITM
+  # proxy. Shares the CA and captured traffic with the app via the App Group.
   WeaverTunnel:
     type: app-extension
     platform: iOS
@@ -84,10 +91,9 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: Tunnel/Info.plist
-        PRODUCT_BUNDLE_IDENTIFIER: com.weaver.ios.tunnel
+        PRODUCT_BUNDLE_IDENTIFIER: $(WEAVER_BUNDLE_ID).tunnel
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "6.0"
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: WEAVER_VPN
         CODE_SIGN_ENTITLEMENTS: Tunnel/WeaverTunnel.entitlements
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
@@ -95,3 +101,15 @@ targets:
       - sdk: NetworkExtension.framework
       - package: Weaver
         product: WeaverCore
+
+schemes:
+  # Named apart from the package's `Weaver` (macOS executable) scheme.
+  Weaver-iOS:
+    build:
+      targets:
+        Weaver: all
+        WeaverTunnel: all
+    run:
+      config: Debug
+    archive:
+      config: Release

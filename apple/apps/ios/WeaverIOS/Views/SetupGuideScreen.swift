@@ -1,13 +1,14 @@
-#if os(iOS) && WEAVER_VPN
+#if os(iOS)
 import SwiftUI
 import NetworkExtension
 import WeaverCore
 import InspectorKit
 
-/// The one-stop "are we ready to capture?" screen. Two gates, both shown with
-/// live state: the VPN packet-tunnel extension (running or not) and the CA
-/// (installed + Full-Trust enabled or not). When both are green, capture works
-/// with no manual Wi-Fi proxy.
+/// The one-stop "are we ready to capture?" screen, pushed from Settings. Two
+/// gates, both shown with live state: the VPN packet-tunnel extension (running
+/// or not) and the CA (installed + Full-Trust enabled or not). When both are
+/// green, capture works with no manual Wi-Fi proxy. Owns no `NavigationStack`;
+/// the presenting stack provides it.
 struct SetupGuideScreen: View {
     @EnvironmentObject var store: IOSCaptureStore
     @EnvironmentObject var tunnel: TunnelController
@@ -15,24 +16,24 @@ struct SetupGuideScreen: View {
     private var ready: Bool { tunnel.status == .connected && store.trustStatus == .trusted }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    ReadyBanner(ready: ready)
+        ScrollView {
+            VStack(spacing: 16) {
+                ReadyBanner(ready: ready)
 
-                    Text("Two steps to start capturing this device's network traffic — no Wi-Fi proxy setup.")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                Text("Two steps to start capturing this device's network traffic — no Wi-Fi proxy setup.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
-                    VPNCard()
+                VPNCard()
 
-                    CertificateSetupSection()
-                }
-                .padding(16)
+                CertificateSetupSection()
             }
-            .navigationTitle("Setup Guide")
-            .background(.background)
+            .padding(16)
         }
+        .navigationTitle("Setup Guide")
+        .navigationBarTitleDisplayMode(.inline)
+        .background(.background)
+        .onAppear { store.refreshTrustStatus() }
     }
 }
 
@@ -69,7 +70,9 @@ private struct ReadyBanner: View {
 }
 
 /// VPN extension gate: enable/disable the packet tunnel and show its live state.
-private struct VPNCard: View {
+/// Shown in the Setup Guide and on the Traffic tab's empty state.
+struct VPNCard: View {
+    @EnvironmentObject var store: IOSCaptureStore
     @EnvironmentObject var tunnel: TunnelController
     @State private var busy = false
 
@@ -83,7 +86,7 @@ private struct VPNCard: View {
                     Text(on ? "VPN Extension Enabled" : "VPN Extension")
                         .font(.headline)
                         .foregroundStyle(on ? .green : .primary)
-                    Text(statusText)
+                    Text(tunnel.statusText)
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -102,7 +105,9 @@ private struct VPNCard: View {
             }
             .buttonStyle(.glassProminent)
             .tint(on ? .red : .green)
-            .disabled(busy || tunnel.status == .connecting || tunnel.status == .disconnecting)
+            // The extension decrypts with the CA the app exports on launch, so
+            // wait for it before the first start.
+            .disabled(busy || tunnel.isTransitioning || store.authority == nil)
 
             if let err = tunnel.lastError {
                 Text(err).font(.caption).foregroundStyle(.red)
@@ -133,18 +138,6 @@ private struct VPNCard: View {
         case .connected: return .green
         case .connecting, .reasserting, .disconnecting: return .orange
         default: return .secondary
-        }
-    }
-
-    private var statusText: String {
-        switch tunnel.status {
-        case .connected: return "Running and capturing traffic"
-        case .connecting: return "Connecting…"
-        case .disconnecting: return "Stopping…"
-        case .reasserting: return "Reconnecting…"
-        case .disconnected: return "Off"
-        case .invalid: return "Not installed yet"
-        @unknown default: return "Unknown"
         }
     }
 }

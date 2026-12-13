@@ -35,5 +35,7 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>WeaverAppGroup</key>
+	<string>$(WEAVER_APP_GROUP)</string>
 </dict>
 </plist>

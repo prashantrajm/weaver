@@ -6,12 +6,14 @@ import InspectorKit
 /// The main capture screen. iPhone default per the plan: a domain-grouped list
 /// (scannable folder rows with per-domain counts), a
 /// content-type filter chip bar, an inline search field, and a
-/// start/stop control in the toolbar. Tapping a domain pushes its request
-/// list; tapping a request pushes the detail screen.
+/// start/stop control in the toolbar that turns the capture VPN on and off.
+/// Tapping a domain pushes its request list; tapping a request pushes the
+/// detail screen.
 struct TrafficScreen: View {
     @EnvironmentObject var store: IOSCaptureStore
     @EnvironmentObject var inspector: InspectorViewModel
     @EnvironmentObject var captures: TunnelCaptureReader
+    @EnvironmentObject var tunnel: TunnelController
 
     var body: some View {
         NavigationStack {
@@ -61,9 +63,14 @@ struct TrafficScreen: View {
         if store.flows.isEmpty && tunnelRecords.isEmpty {
             ScrollView {
                 VStack(spacing: 16) {
-                    EmptyCaptureState(isRunning: store.isRunning)
+                    EmptyCaptureState(isRunning: tunnel.isActive || store.isRunning)
                         .frame(maxWidth: .infinity)
-                    CaptureSetupCard()
+                    VPNCard()
+                        .padding(.horizontal, 16)
+                    if store.trustStatus != .trusted {
+                        CertificateNeededCard()
+                            .padding(.horizontal, 16)
+                    }
                 }
                 .padding(.top, 40)
                 .padding(.bottom, 24)
@@ -124,11 +131,12 @@ struct TrafficScreen: View {
             }
         }
         ToolbarItem(placement: .topBarTrailing) {
-            Button(store.isRunning ? "Stop" : "Start",
-                   systemImage: store.isRunning ? "stop.fill" : "play.fill") {
-                store.toggleRun()
+            Button(tunnel.isActive ? "Stop" : "Start",
+                   systemImage: tunnel.isActive ? "stop.fill" : "play.fill") {
+                Task { await tunnel.toggle() }
             }
-            .tint(store.isRunning ? .red : .green)
+            .tint(tunnel.isActive ? .red : .green)
+            .disabled(tunnel.isTransitioning || store.authority == nil)
         }
     }
 }
@@ -223,9 +231,47 @@ private struct EmptyCaptureState: View {
     }
 }
 
-/// How to capture real traffic: point the device's Wi-Fi proxy at the in-app
-/// proxy, or tap Run self-test to prove the pipeline works right now.
-/// Shared between the Traffic empty state and Settings ▸ How to Set Up.
+/// Shown on the empty Traffic tab until the CA is trusted: without it the VPN
+/// still captures connections, but HTTPS stays encrypted.
+private struct CertificateNeededCard: View {
+    @EnvironmentObject var store: IOSCaptureStore
+
+    var body: some View {
+        NavigationLink {
+            CertificateScreen()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: store.trustStatus == .installedNotTrusted
+                      ? "exclamationmark.triangle.fill" : "checkmark.seal")
+                    .font(.title2)
+                    .foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(store.trustStatus == .installedNotTrusted
+                         ? "Turn on Full Trust for the certificate"
+                         : "Install the certificate")
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    Text("Needed to decrypt HTTPS. Until then, connections show up but stay encrypted.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassEffect(.regular, in: .rect(cornerRadius: 18))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Manual alternative to the VPN: point the device's Wi-Fi proxy at the in-app
+/// proxy, or tap Run self-test to prove the decrypt pipeline works right now.
+/// Shown in Settings ▸ Wi-Fi Proxy.
 struct CaptureSetupCard: View {
     @EnvironmentObject var store: IOSCaptureStore
 
@@ -235,7 +281,7 @@ struct CaptureSetupCard: View {
                 .font(.headline)
 
             VStack(alignment: .leading, spacing: 6) {
-                stepLine("1", "Tap the play button in the top right to start the proxy.")
+                stepLine("1", "Turn on the Proxy switch above.")
                 stepLine("2", "iOS Settings ▸ Wi-Fi ▸ (i) ▸ Configure Proxy ▸ Manual.")
                 HStack(spacing: 6) {
                     Text("3").font(.caption.weight(.bold).monospaced())
