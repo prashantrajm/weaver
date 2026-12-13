@@ -73,14 +73,20 @@ class PassthroughPolicy(private val storage: RuleStorage) {
         if (rule in learnedRules.value) return
         // Oldest entries go first once the cap is reached.
         val next = (learnedRules.value + rule).toList().takeLast(MAX_LEARNED).toSet()
-        learnedRules.value = next
-        storage.write(LEARNED, next.mapIndexed { i, r -> "%06d|%s|%s".format(i, r.uid ?: "", r.host) }.toSet())
+        saveLearned(next)
     }
 
     @Synchronized
     fun forget() {
-        learnedRules.value = emptySet()
-        storage.write(LEARNED, emptySet())
+        saveLearned(emptySet())
+    }
+
+    @Synchronized
+    fun forgetApp(uid: Int) = saveLearned(learnedRules.value.filterNot { it.uid == uid }.toSet())
+
+    private fun saveLearned(next: Set<LearnedRule>) {
+        learnedRules.value = next
+        storage.write(LEARNED, next.mapIndexed { i, r -> "%06d|%s|%s".format(i, r.uid ?: "", r.host) }.toSet())
     }
 
     @Synchronized

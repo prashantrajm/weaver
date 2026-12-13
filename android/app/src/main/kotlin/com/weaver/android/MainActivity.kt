@@ -95,6 +95,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val apps by viewModels<AppsViewModel> {
+        viewModelFactory { initializer { AppsViewModel((application as WeaverApplication).container) } }
+    }
+
     private val capture get() = (application as WeaverApplication).container.capture
 
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -147,12 +151,17 @@ class MainActivity : ComponentActivity() {
         val device = getString(R.string.device_info, Build.MODEL, Build.VERSION.RELEASE, Build.VERSION.SDK_INT)
         setContent {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+                var showApps by rememberSaveable { mutableStateOf(false) }
                 var setup by rememberSaveable { mutableStateOf(false) }
                 val state by inspector.state.collectAsStateWithLifecycle()
                 val phase by capture.phase.collectAsStateWithLifecycle()
                 val dropped by capture.dropped.collectAsStateWithLifecycle()
                 val decrypt by (application as WeaverApplication).container.decryption.enabled.collectAsStateWithLifecycle()
-                if (setup && !review) {
+                if (showApps && !review) {
+                    val rows by apps.state.collectAsStateWithLifecycle()
+                    BackHandler { showApps = false }
+                    AppsScreen(rows, apps::scope, apps::forget) { showApps = false }
+                } else if (setup && !review) {
                     BackHandler { setup = false }
                     SetupScreen(device, ::openVpnSettings, ::openSecuritySettings, ::addTile) { setup = false }
                 } else {
@@ -160,7 +169,8 @@ class MainActivity : ComponentActivity() {
                         state, inspector::update, inspector::select,
                         inspector::clear, inspector::observe, phase, dropped,
                         ::requestCapture, { command(CaptureVpnService.STOP) },
-                        review, { setup = false; review = false },
+                        review, { setup = false; showApps = false; review = false },
+                        onApps = { showApps = true }, onSettings = { setup = true },
                         decrypt = decrypt, loadBody = inspector::body, loadMessages = inspector::messages,
                     ) { setup = true }
                 }

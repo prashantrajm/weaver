@@ -56,6 +56,8 @@ internal fun InspectorScreen(
     decrypt: Boolean = false,
     loadBody: suspend (Long, Boolean) -> ByteArray? = { _, _ -> null },
     loadMessages: suspend (Long) -> List<SocketMessage> = { emptyList() },
+    onApps: () -> Unit = {},
+    onSettings: () -> Unit = {},
     onSetup: () -> Unit,
 ) {
     val navigator = rememberListDetailPaneScaffoldNavigator<Long>()
@@ -114,6 +116,14 @@ internal fun InspectorScreen(
                     Text(stringResource(R.string.traffic), style = MaterialTheme.typography.headlineMedium)
                     Text(stringResource(phase.title()), style = MaterialTheme.typography.labelLarge,
                         color = if (phase == Phase.ERROR || phase == Phase.STALLED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                }
+                var more by remember { mutableStateOf(false) }
+                Box {
+                    TextButton(onClick = { more = true }) { Text("More") }
+                    DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                        DropdownMenuItem(text = { Text("Apps") }, onClick = { more = false; onApps() })
+                        DropdownMenuItem(text = { Text("Settings") }, onClick = { more = false; onSettings() })
+                    }
                 }
                 if (!active) TextButton(onClick = onSetup) { Text(stringResource(R.string.setup)) }
                 Button(

@@ -60,6 +60,24 @@ class WeaverInspectorTest {
         awaitText("example.weather")
     }
 
+    @Test fun appScopeAffectsOnlySelectedPackageAndResetsOnlyItsRules() {
+        seedHistory()
+        val policy = container.passthrough
+        policy.learn(10101, "api.example")
+        policy.learn(10102, "unrelated.example")
+        compose.onNodeWithText("More").performClick()
+        compose.onNodeWithText("Apps").performClick()
+        awaitText("example.reader")
+        compose.onNodeWithContentDescription("Include example.reader").assertIsOn().performClick()
+        compose.onNodeWithContentDescription("Include example.reader").assertIsOff()
+        compose.onNodeWithContentDescription("Include example.weather").assertIsOn()
+        compose.onAllNodesWithText("Reset learned passthrough")[0].performClick()
+        compose.waitUntil(5000) { policy.learned.value.size == 1 }
+        org.junit.Assert.assertEquals(10102, policy.learned.value.single().uid)
+        compose.onNodeWithText("Back").performClick()
+        compose.onNodeWithText("Start").assertIsDisplayed()
+    }
+
     @Test fun idleStartsEmptyAndRefusalLeavesCaptureOff() {
         awaitText("No saved connections")
         compose.onNodeWithText("Start").performClick()
