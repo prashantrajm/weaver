@@ -35,6 +35,7 @@ internal enum class Phase { IDLE, STARTING, RUNNING, STOPPING, REVOKED, DENIED, 
 
 internal class CaptureStatus {
     @Volatile var reviewed = false
+    val alwaysOn = MutableStateFlow(false)
     val phase = MutableStateFlow(Phase.IDLE)
     val dropped = MutableStateFlow(0L)
     val startedAt = MutableStateFlow<Long?>(null)
@@ -48,6 +49,15 @@ internal const val APP_WIDE_AFTER = 2
 
 /** Silent closes in a row before a host of an app that trusts user CAs passes through. */
 internal const val PINNING_STRIKES = 2
+
+internal enum class CaptureCommand { START, STOP, IGNORE }
+
+internal fun captureCommand(action: String?, alwaysOn: Boolean, reviewed: Boolean): CaptureCommand = when {
+    action == CaptureVpnService.STOP -> if (alwaysOn) CaptureCommand.IGNORE else CaptureCommand.STOP
+    action == CaptureVpnService.START -> CaptureCommand.START
+    alwaysOn && reviewed && (action == null || action == VpnService.SERVICE_INTERFACE) -> CaptureCommand.START
+    else -> CaptureCommand.IGNORE
+}
 
 class CaptureVpnService : VpnService() {
     companion object {
@@ -65,10 +75,19 @@ class CaptureVpnService : VpnService() {
     private var job: Job? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action != START) {
-            requestStop(false)
-            if (job == null) stopSelf()
-            return START_NOT_STICKY
+        val managed = isAlwaysOn
+        status.alwaysOn.value = managed
+        when (captureCommand(intent?.action, managed, container.settings.reviewedCapture)) {
+            CaptureCommand.IGNORE -> {
+                if (job == null) stopSelf()
+                return START_NOT_STICKY
+            }
+            CaptureCommand.STOP -> {
+                requestStop(false)
+                if (job == null) stopSelf()
+                return START_NOT_STICKY
+            }
+            CaptureCommand.START -> Unit
         }
         if (job != null) return START_NOT_STICKY
         try {
@@ -79,6 +98,7 @@ class CaptureVpnService : VpnService() {
             }
             foreground()
             status.reviewed = true
+            container.settings.reviewedCapture = true
         } catch (_: RuntimeException) {
             status.phase.value = Phase.ERROR
             stopSelf()
@@ -185,6 +205,8 @@ class CaptureVpnService : VpnService() {
 
     override fun onRevoke() {
         status.reviewed = false
+        status.alwaysOn.value = false
+        container.settings.reviewedCapture = false
         requestStop(true)
         scope.launch { if (job == null) stopSelf() }
     }
@@ -208,7 +230,9 @@ class CaptureVpnService : VpnService() {
             .setContentText(getString(R.string.vpn_notice))
             .setContentIntent(open)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, getString(R.string.stop), stop).build())
+            .apply {
+                if (!status.alwaysOn.value) addAction(Notification.Action.Builder(null, getString(R.string.stop), stop).build())
+            }
             .build()
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(NOTIFICATION, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)

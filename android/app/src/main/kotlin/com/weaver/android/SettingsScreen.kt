@@ -25,7 +25,7 @@ internal val Phase.busy get() = this == Phase.RUNNING || this == Phase.STARTING 
 @Composable
 internal fun SettingsScreen(
     container: AppContainer, settings: Preferences, phase: Phase, selected: TrafficRow?,
-    apps: () -> Unit, setup: () -> Unit, wizard: () -> Unit, security: () -> Unit, back: () -> Unit,
+    apps: () -> Unit, setup: () -> Unit, wizard: () -> Unit, vpn: () -> Unit, security: () -> Unit, back: () -> Unit,
 ) {
     var helper by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     if (helper) {
@@ -82,6 +82,9 @@ internal fun SettingsScreen(
             }
             Text("Applies next capture. Blocking UDP port 443 encourages TCP fallback. If allowed, HTTP/3 traffic remains encrypted.")
             HorizontalDivider()
+            Text("Always-on VPN", style = MaterialTheme.typography.titleMedium)
+            Text("Start capture manually once to review what Weaver saves. To allow Android to restart capture with your saved settings, choose Weaver in system VPN settings and enable Always-on VPN. Turn it off there to stop automatic capture. Blocking connections without VPN can interrupt all network access.")
+            OutlinedButton(vpn) { Text("System VPN settings") }
             Text("History", style = MaterialTheme.typography.titleMedium)
             Text("Oldest records are removed first. The size budget estimates captured content. Open connections can temporarily exceed it.")
             if (phase.busy) Text("Stop capture to manage history or change certificate settings.")

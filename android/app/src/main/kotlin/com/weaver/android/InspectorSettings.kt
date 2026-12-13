@@ -18,6 +18,10 @@ internal data class Preferences(
 
 internal class InspectorSettings(context: Context) {
     private val prefs = context.getSharedPreferences("inspector", Context.MODE_PRIVATE)
+    var reviewedCapture: Boolean
+        get() = prefs.getBoolean("reviewedCapture", false)
+        set(value) = prefs.edit { putBoolean("reviewedCapture", value) }
+
     private val current = MutableStateFlow(Preferences(
         appearance = Appearance.entries.find { it.name == prefs.getString("appearance", null) } ?: Appearance.System,
         blockQuic = prefs.getBoolean("blockQuic", true),

@@ -63,7 +63,7 @@ class CaptureTileService : TileService() {
         val intent = Intent(this, CaptureVpnService::class.java)
         try {
             when (tileAction(status.phase.value, status.reviewed)) {
-                TileAction.STOP -> startService(intent.setAction(CaptureVpnService.STOP))
+                TileAction.STOP -> if (!status.alwaysOn.value) startService(intent.setAction(CaptureVpnService.STOP)) else review()
                 TileAction.START -> if (VpnService.prepare(this) == null) {
                     startForegroundService(intent.setAction(CaptureVpnService.START))
                 } else review()

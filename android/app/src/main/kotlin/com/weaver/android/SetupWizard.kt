@@ -102,7 +102,7 @@ internal fun SetupWizard(
                                     android.net.Uri.fromParts("package", context.packageName, null))
                                 runCatching { context.startActivity(intent) }
                             }) { Text("Open app settings") }
-                            Text("You can review other VPNs in system settings. Weaver currently requires you to start capture manually. Always-on mode is unavailable.")
+                            Text("Optional after your first manual start, enable Always-on VPN for Weaver in system VPN settings to let Android restart capture. Blocking connections without VPN may leave you offline if capture stops.")
                             TextButton(openVpn) { Text("Review VPN settings") }
                             Button({ step = SetupStep.FINISH }) { Text("Continue") }
                         }

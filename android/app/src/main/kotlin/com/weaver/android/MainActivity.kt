@@ -164,6 +164,7 @@ class MainActivity : ComponentActivity() {
                 var setup by rememberSaveable { mutableStateOf(false) }
                 val state by inspector.state.collectAsStateWithLifecycle()
                 val phase by capture.phase.collectAsStateWithLifecycle()
+                val managed by capture.alwaysOn.collectAsStateWithLifecycle()
                 val dropped by capture.dropped.collectAsStateWithLifecycle()
                 val decrypt by (application as WeaverApplication).container.decryption.enabled.collectAsStateWithLifecycle()
                 if (wizard && !review && !phase.busy) {
@@ -182,14 +183,14 @@ class MainActivity : ComponentActivity() {
                 } else if (settings && !review) {
                     BackHandler { settings = false }
                     SettingsScreen(container, preferences, phase, state.selected, { showApps = true },
-                        { setup = true }, { wizard = true }, ::openSecuritySettings) { settings = false }
+                        { setup = true }, { wizard = true }, ::openVpnSettings, ::openSecuritySettings) { settings = false }
                 } else {
                     InspectorScreen(
                         state, inspector::update, inspector::select,
                         inspector::clear, inspector::observe, phase, dropped,
-                        ::requestCapture, { command(CaptureVpnService.STOP) },
+                        ::requestCapture, { if (managed) openVpnSettings() else command(CaptureVpnService.STOP) },
                         review, { wizard = false; setup = false; showApps = false; settings = false; review = false },
-                        onWizard = { wizard = true }, onApps = { showApps = true }, onSettings = { settings = true },
+                        managed = managed, onWizard = { wizard = true }, onApps = { showApps = true }, onSettings = { settings = true },
                         decrypt = decrypt, loadBody = inspector::body, loadMessages = inspector::messages,
                     ) { setup = true }
                 }

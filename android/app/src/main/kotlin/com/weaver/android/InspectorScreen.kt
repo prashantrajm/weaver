@@ -56,6 +56,7 @@ internal fun InspectorScreen(
     decrypt: Boolean = false,
     loadBody: suspend (Long, Boolean) -> ByteArray? = { _, _ -> null },
     loadMessages: suspend (Long) -> List<SocketMessage> = { emptyList() },
+    managed: Boolean = false,
     onWizard: () -> Unit = {},
     onApps: () -> Unit = {},
     onSettings: () -> Unit = {},
@@ -130,7 +131,7 @@ internal fun InspectorScreen(
                 Button(
                     enabled = phase != Phase.STOPPING,
                     onClick = { if (active) stop() else disclosure = true },
-                ) { Text(stringResource(if (active) R.string.stop else R.string.start)) }
+                ) { Text(if (active && managed) "VPN settings" else stringResource(if (active) R.string.stop else R.string.start)) }
             }
             if (phase == Phase.RUNNING) state.firstFlow?.let {
                 Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
