@@ -8,6 +8,7 @@ class CaptureTileTest {
         assertEquals(TileAction.REVIEW, tileAction(Phase.IDLE, false))
         assertEquals(TileAction.REVIEW, tileAction(Phase.REVOKED, true))
         assertEquals(TileAction.REVIEW, tileAction(Phase.DENIED, true))
+        assertEquals(TileAction.REVIEW, tileAction(Phase.STALLED, true))
         assertEquals(TileAction.START, tileAction(Phase.IDLE, true))
     }
 

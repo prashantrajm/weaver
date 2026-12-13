@@ -43,6 +43,7 @@ type Engine struct {
 	mu       sync.Mutex
 	jobs     sync.WaitGroup
 	started  atomic.Bool
+	stalled  atomic.Bool
 }
 
 func NewEngine(listener Listener) *Engine {
@@ -55,6 +56,8 @@ func NewEngine(listener Listener) *Engine {
 
 // ResetNames invalidates old-network responses, including ones still in flight.
 func (e *Engine) ResetNames() { e.names.Store(&nameCache{}) }
+
+func (e *Engine) Stalled() bool { return e.stalled.Load() }
 
 func (e *Engine) Stop() {
 	e.mu.Lock()
@@ -79,12 +82,21 @@ func (e *Engine) Run(fd int) error {
 	file := os.NewFile(uintptr(dup), "weaver-tun")
 	defer file.Close()
 	link := channel.New(512, 1500, "")
-	defer link.Close()
+	asyncCleanup := false
+	defer func() {
+		if !asyncCleanup {
+			link.Close()
+		}
+	}()
 	s := stack.New(stack.Options{
 		NetworkProtocols:   []stack.NetworkProtocolFactory{ipv4.NewProtocol, ipv6.NewProtocol},
 		TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol},
 	})
-	defer s.Destroy()
+	defer func() {
+		if !asyncCleanup {
+			s.Destroy()
+		}
+	}()
 	if err := s.CreateNIC(1, link); err != nil {
 		return errors.New(err.String())
 	}
@@ -118,9 +130,12 @@ func (e *Engine) Run(fd int) error {
 	})
 	s.SetTransportProtocolHandler(tcp.ProtocolNumber, tf.HandlePacket)
 	s.SetTransportProtocolHandler(udp.ProtocolNumber, uf.HandlePacket)
+	watch := &packetWatch{epoch: time.Now()}
+	stalled := make(chan struct{})
+	go watch.monitor(e.ctx, func() { close(stalled) })
 	result := make(chan error, 2)
-	go func() { result <- ingress(file, link) }()
-	go func() { result <- egress(e.ctx, file, link) }()
+	go func() { result <- watch.ingress(file, link) }()
+	go func() { result <- watch.egress(e.ctx, file, link) }()
 	if e.ctx.Err() == nil {
 		e.listener.Ready()
 	}
@@ -128,20 +143,33 @@ func (e *Engine) Run(fd int) error {
 	pending := 2
 	select {
 	case <-e.ctx.Done():
+	case <-stalled:
+		e.stalled.Store(true)
+		failure = errors.New("packet loop stalled")
 	case err := <-result:
 		failure = fmt.Errorf("tunnel stopped: %w", err)
 		pending--
 	}
 	e.Stop()
 	file.Close()
-	for ; pending > 0; pending-- {
-		<-result
+	drain := func() {
+		for ; pending > 0; pending-- {
+			<-result
+		}
+		e.jobs.Wait()
 	}
-	e.jobs.Wait()
+	// Return the borrowed descriptor immediately on a stall. Android can
+	// restore normal routes even if a stack worker is still unwinding.
+	if e.Stalled() {
+		asyncCleanup = true
+		go func() { drain(); s.Destroy(); link.Close() }()
+	} else {
+		drain()
+	}
 	return failure
 }
 
-func ingress(file *os.File, link *channel.Endpoint) error {
+func (w *packetWatch) ingress(file *os.File, link *channel.Endpoint) error {
 	data := make([]byte, 65535)
 	for {
 		n, err := file.Read(data)
@@ -161,21 +189,25 @@ func ingress(file *os.File, link *channel.Endpoint) error {
 			continue
 		}
 		p := stack.NewPacketBuffer(stack.PacketBufferOptions{Payload: buffer.MakeWithData(data[:n])})
+		w.input.Store(w.now())
 		link.InjectInbound(proto, p)
+		w.input.Store(0)
 		p.DecRef()
 	}
 }
 
-func egress(ctx context.Context, file *os.File, link *channel.Endpoint) error {
+func (w *packetWatch) egress(ctx context.Context, file *os.File, link *channel.Endpoint) error {
 	for {
 		p := link.ReadContext(ctx)
 		if p == nil {
 			return ctx.Err()
 		}
+		w.output.Store(w.now())
 		view := p.ToView()
 		p.DecRef()
 		_, err := file.Write(view.AsSlice())
 		view.Release()
+		w.output.Store(0)
 		if err != nil {
 			return err
 		}

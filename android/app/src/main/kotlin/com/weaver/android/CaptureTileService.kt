@@ -18,7 +18,7 @@ internal enum class TileAction { START, STOP, REVIEW, WAIT }
 internal fun tileAction(phase: Phase, consent: Boolean) = when (phase) {
     Phase.RUNNING -> TileAction.STOP
     Phase.STARTING, Phase.STOPPING -> TileAction.WAIT
-    Phase.REVOKED, Phase.DENIED -> TileAction.REVIEW
+    Phase.REVOKED, Phase.DENIED, Phase.STALLED -> TileAction.REVIEW
     else -> if (consent) TileAction.START else TileAction.REVIEW
 }
 

@@ -84,7 +84,7 @@ internal fun InspectorScreen(
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.traffic), style = MaterialTheme.typography.headlineMedium)
                     Text(stringResource(phase.title()), style = MaterialTheme.typography.labelLarge,
-                        color = if (phase == Phase.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                        color = if (phase == Phase.ERROR || phase == Phase.STALLED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                 }
                 if (!active) TextButton(onClick = onSetup) { Text(stringResource(R.string.setup)) }
                 Button(
@@ -191,6 +191,7 @@ internal fun Phase.title() = when (this) {
     Phase.STOPPING -> R.string.stopping
     Phase.REVOKED -> R.string.revoked
     Phase.DENIED -> R.string.denied
+    Phase.STALLED -> R.string.vpn_stalled
     Phase.ERROR -> R.string.vpn_error
 }
 

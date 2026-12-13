@@ -93,8 +93,9 @@ func testTunnel(t *testing.T, network string, dest netip.Addr) {
 		t.Fatal(err)
 	}
 	s.SetRouteTable([]tcpip.Route{{Destination: netip.PrefixFrom(dest, 0).Masked(), NIC: 1}})
-	go ingress(device, link)
-	go egress(ctx, device, link)
+	watch := &packetWatch{epoch: time.Now()}
+	go watch.ingress(device, link)
+	go watch.egress(ctx, device, link)
 	target := tcpip.FullAddress{NIC: 1, Addr: dest, Port: 443}
 	var conn net.Conn
 	if network == "tcp" {

@@ -50,6 +50,7 @@
     <string name="waiting_info">Open another app or refresh a web page. Weaver will keep running in the background.</string>
     <string name="denied">VPN permission declined</string>
     <string name="revoked">VPN stopped by Android</string>
+    <string name="vpn_stalled">VPN stalled · Tap Start to retry</string>
     <string name="vpn_error">VPN unavailable · Try again</string>
     <string name="dropped">Dropped updates · %1$d</string>
     <string name="clear_history">Clear history</string>

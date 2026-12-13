@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 
-internal enum class Phase { IDLE, STARTING, RUNNING, STOPPING, REVOKED, DENIED, ERROR }
+internal enum class Phase { IDLE, STARTING, RUNNING, STOPPING, REVOKED, DENIED, STALLED, ERROR }
 
 internal class CaptureStatus {
     @Volatile var reviewed = false
@@ -83,7 +83,7 @@ class CaptureVpnService : VpnService() {
             } catch (_: LinkageError) {
                 status.phase.value = Phase.ERROR
             } finally {
-                if (status.phase.value !in setOf(Phase.ERROR, Phase.REVOKED)) status.phase.value = Phase.IDLE
+                if (status.phase.value !in setOf(Phase.ERROR, Phase.REVOKED, Phase.STALLED)) status.phase.value = Phase.IDLE
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
@@ -113,7 +113,12 @@ class CaptureVpnService : VpnService() {
                         .addRoute("0.0.0.0", 0).addRoute("::", 0)
                         .addDisallowedApplication(packageName)
                     // No DNS override. Android selects the underlying network's resolvers.
-                    checkNotNull(builder.establish()).use { tun -> stack.run(tun.fd.toLong()) }
+                    try {
+                        checkNotNull(builder.establish()).use { tun -> stack.run(tun.fd.toLong()) }
+                    } catch (failure: Exception) {
+                        if (!stack.stalled()) throw failure
+                        status.phase.compareAndSet(Phase.RUNNING, Phase.STALLED)
+                    }
                 } finally {
                     engine = null
                     guard.cancel()
@@ -133,7 +138,7 @@ class CaptureVpnService : VpnService() {
     override fun onRevoke() {
         status.reviewed = false
         requestStop(true)
-        stopSelf()
+        scope.launch { if (job == null) stopSelf() }
     }
 
     override fun onDestroy() {
