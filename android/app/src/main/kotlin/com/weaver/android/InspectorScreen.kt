@@ -355,6 +355,7 @@ private fun ConnectionLabel.title() = when (this) {
     ConnectionLabel.FAILED -> stringResource(R.string.failed)
     ConnectionLabel.QUIC_BLOCKED -> stringResource(R.string.quic_blocked)
     ConnectionLabel.LEARNED_PASSTHROUGH -> stringResource(R.string.learned_passthrough)
+    ConnectionLabel.APP_TRUSTS_SYSTEM_ONLY -> stringResource(R.string.app_trusts_system_only)
 }
 
 private fun FailureDetail.explanation() = when (this) {

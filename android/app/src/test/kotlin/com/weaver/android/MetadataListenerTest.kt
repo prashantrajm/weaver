@@ -157,4 +157,77 @@ class MetadataListenerTest {
             store.clear(LIVE_SESSION)
         }
     }
+
+    @Test fun appsThatDistrustUserCasPassThroughBeforeTheyBreak() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val storage = object : com.weaver.data.RuleStorage {
+            val values = mutableMapOf<String, Set<String>>()
+            override fun read(key: String) = values[key]
+            override fun write(key: String, values: Set<String>) { this.values[key] = values }
+        }
+        val policy = com.weaver.data.PassthroughPolicy(storage)
+        // UID = port - 50000, one app per test step.
+        val packages = mapOf(1 to "com.strict", 2 to "com.unknown", 3 to "com.browser")
+        val trust = mapOf("com.strict" to false, "com.browser" to true)
+        ConnectionStore.open(app).use { store ->
+            store.clear(LIVE_SESSION)
+            store.record(LIVE_SESSION) { writer ->
+                val listener = MetadataListener(
+                    writer, app.getSystemService(ConnectivityManager::class.java), { true }, null, null, policy,
+                    packagesFor = { listOfNotNull(packages[it]) },
+                    trustsUser = { pkg, _ -> trust[pkg] },
+                    ownerUid = { _, _, _ -> currentUid },
+                ) {}
+                listener.decrypt = true
+                var id = 0L
+                fun connect(uid: Int, host: String, label: Long? = null, during: (Long) -> Unit = {}): Boolean {
+                    currentUid = uid
+                    id++
+                    listener.opened(id, 6, "192.0.2.1", 50000L + id, "192.0.2.5", 443, "")
+                    val decrypt = listener.decide(id, host)
+                    listener.classified(id, host, "h2", label ?: if (decrypt) bridge.Bridge.LabelDecrypted else bridge.Bridge.LabelPassthrough)
+                    during(id)
+                    listener.progress(id, 1, 1, true, false)
+                    return decrypt
+                }
+                // Known from the app's config: never tried, so never broken.
+                assertEquals(false, connect(1, "api.strict.example"))
+                // Unknown config: two rejected hosts, then the whole app passes through.
+                assertEquals(true, connect(2, "a.unknown.example", bridge.Bridge.LabelCARejected))
+                assertEquals(true, connect(2, "b.unknown.example", bridge.Bridge.LabelCARejected))
+                assertEquals(false, connect(2, "c.unknown.example"))
+                // An app that trusts user CAs keeps being decrypted on new hosts even after rejections.
+                assertEquals(true, connect(3, "x.browser.example", bridge.Bridge.LabelSuspectedPinning))
+                assertEquals(true, connect(3, "y.browser.example", bridge.Bridge.LabelSuspectedPinning))
+                assertEquals(true, connect(3, "z.browser.example"))
+                // The same host closing silently twice in a row does pass through.
+                assertEquals(true, connect(3, "pinned.browser.example", bridge.Bridge.LabelSuspectedPinning))
+                assertEquals(true, connect(3, "pinned.browser.example", bridge.Bridge.LabelSuspectedPinning))
+                assertEquals(false, connect(3, "pinned.browser.example"))
+                // A request in between clears the suspicion.
+                assertEquals(true, connect(3, "spare.browser.example", bridge.Bridge.LabelSuspectedPinning))
+                connect(3, "spare.browser.example") {
+                    listener.head(it, 1, false, 0, "GET", "https://spare.browser.example/", "HTTP/2.0", "")
+                }
+                assertEquals(true, connect(3, "spare.browser.example", bridge.Bridge.LabelSuspectedPinning))
+                assertEquals(true, connect(3, "spare.browser.example"))
+            }
+            val rows = store.observe(LIVE_SESSION).first().sortedBy { it.local.port }
+            assertEquals(
+                listOf(
+                    ConnectionLabel.APP_TRUSTS_SYSTEM_ONLY,
+                    ConnectionLabel.CA_REJECTED, ConnectionLabel.CA_REJECTED, ConnectionLabel.LEARNED_PASSTHROUGH,
+                    ConnectionLabel.SUSPECTED_PINNING, ConnectionLabel.SUSPECTED_PINNING, ConnectionLabel.DECRYPTED,
+                    ConnectionLabel.SUSPECTED_PINNING, ConnectionLabel.SUSPECTED_PINNING, ConnectionLabel.LEARNED_PASSTHROUGH,
+                    ConnectionLabel.SUSPECTED_PINNING, ConnectionLabel.DECRYPTED,
+                    ConnectionLabel.SUSPECTED_PINNING, ConnectionLabel.DECRYPTED,
+                ),
+                rows.map { it.label },
+            )
+            assertEquals(listOf(1, 2, 2, 2) + List(10) { 3 }, rows.map { it.owner?.uid })
+            store.clear(LIVE_SESSION)
+        }
+    }
+
+    private var currentUid = -1
 }

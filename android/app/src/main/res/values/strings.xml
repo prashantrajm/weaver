@@ -23,6 +23,7 @@
     <string name="protocol_error">Protocol error</string>
     <string name="quic_blocked">QUIC blocked · app uses TCP</string>
     <string name="learned_passthrough">Passed through · app rejected the certificate earlier</string>
+    <string name="app_trusts_system_only">Passed through · app trusts only built-in certificates</string>
     <string name="invalid_cert">Invalid server certificate</string>
     <string name="application">App</string>
     <string name="remote">Remote endpoint</string>

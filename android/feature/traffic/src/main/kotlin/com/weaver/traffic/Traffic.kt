@@ -28,7 +28,7 @@ private val Connection.failureDetail: FailureDetail?
         ConnectionLabel.UPSTREAM_CERT_INVALID -> FailureDetail.INVALID_SERVER_CERTIFICATE
         ConnectionLabel.IN_PROGRESS, ConnectionLabel.HTTP,
         ConnectionLabel.DECRYPTED, ConnectionLabel.PASSTHROUGH, ConnectionLabel.QUIC_BLOCKED,
-        ConnectionLabel.LEARNED_PASSTHROUGH -> null
+        ConnectionLabel.LEARNED_PASSTHROUGH, ConnectionLabel.APP_TRUSTS_SYSTEM_ONLY -> null
     }
 
 data class TrafficQuery(
@@ -77,7 +77,8 @@ private fun Connection.matches(filter: Filter) = when (filter) {
     Filter.ALL -> true
     Filter.TCP -> transport == Transport.TCP
     Filter.UDP -> transport == Transport.UDP
-    Filter.PASSTHROUGH -> label == ConnectionLabel.PASSTHROUGH || label == ConnectionLabel.LEARNED_PASSTHROUGH
+    Filter.PASSTHROUGH -> label == ConnectionLabel.PASSTHROUGH || label == ConnectionLabel.LEARNED_PASSTHROUGH ||
+        label == ConnectionLabel.APP_TRUSTS_SYSTEM_ONLY
     Filter.FAILED -> failureDetail != null
 }
 

@@ -64,6 +64,9 @@ class PassthroughPolicy(private val storage: RuleStorage) {
 
     enum class Reason { BYPASS, LEARNED }
 
+    /** How many distinct hosts this app has rejected Weaver's CA for. */
+    fun learnedHosts(uid: Int): Int = learnedRules.value.count { it.uid == uid }
+
     @Synchronized
     fun learn(uid: Int?, host: String) {
         val rule = LearnedRule(uid, normalizeHost(host).ifEmpty { return })

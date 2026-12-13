@@ -42,6 +42,12 @@ internal class CaptureStatus {
 
 internal const val LIVE_SESSION = "device"
 
+/** Distinct hosts an app must reject the CA on before the whole app passes through. */
+internal const val APP_WIDE_AFTER = 2
+
+/** Silent closes in a row before a host of an app that trusts user CAs passes through. */
+internal const val PINNING_STRIKES = 2
+
 class CaptureVpnService : VpnService() {
     companion object {
         const val START = "com.weaver.android.START"
@@ -107,7 +113,7 @@ class CaptureVpnService : VpnService() {
                 val connectivity = getSystemService(ConnectivityManager::class.java)
                 val listener = MetadataListener(
                     writer, connectivity, { protect(it) }, health, container.store.bodies,
-                    container.passthrough, packageLookup(),
+                    container.passthrough, packageLookup(), container.appTrust(),
                 ) { status.phase.compareAndSet(Phase.STARTING, Phase.RUNNING) }
                 val stack = Engine(listener)
                 engine = stack
@@ -216,12 +222,16 @@ internal class MetadataListener(
     private val bodies: BodyStore? = null,
     private val policy: PassthroughPolicy? = null,
     private val packagesFor: (Int) -> List<String> = { emptyList() },
+    /** Whether a package accepts user CAs for a host; null when unknown. */
+    private val trustsUser: (packageName: String, host: String) -> Boolean? = { _, _ -> null },
+    private val ownerUid: (Int, InetSocketAddress, InetSocketAddress) -> Int = connectivity::getConnectionOwnerUid,
     private val onReady: () -> Unit,
 ) : Listener {
     private data class Active(val row: Connection, val started: Long, val label: ConnectionLabel? = null)
     private val active = ConcurrentHashMap<Long, Active>()
     private val exchanges = ConcurrentHashMap<Long, Exchange>()
     private val sequence = AtomicLong(System.currentTimeMillis() * 1_000_000L)
+    private val suspicions = ConcurrentHashMap<Pair<Int?, String>, Int>()
 
     /** True only after interception was installed for this run. */
     @Volatile var decrypt = false
@@ -233,9 +243,7 @@ internal class MetadataListener(
         val local = Endpoint(source, sourcePort.toInt())
         val remote = Endpoint(destination, destinationPort.toInt())
         val uid = try {
-            connectivity.getConnectionOwnerUid(
-                protocol.toInt(), InetSocketAddress(source, local.port), InetSocketAddress(destination, remote.port),
-            )
+            ownerUid(protocol.toInt(), InetSocketAddress(source, local.port), InetSocketAddress(destination, remote.port))
         } catch (_: RuntimeException) { -1 }
         val row = Connection(
             sequence.incrementAndGet(), if (protocol == 6L) Transport.TCP else Transport.UDP,
@@ -251,23 +259,60 @@ internal class MetadataListener(
         if (!decrypt) return false
         val flow = active[id] ?: return false
         val uid = flow.row.owner?.uid
-        val reason = policy?.reason(uid, uid?.let(packagesFor).orEmpty(), host) ?: return true
-        if (reason == PassthroughPolicy.Reason.LEARNED) {
-            active[id] = flow.copy(label = ConnectionLabel.LEARNED_PASSTHROUGH)
+        val reason = policy?.reason(uid, uid?.let(packagesFor).orEmpty(), host)
+        if (reason == PassthroughPolicy.Reason.BYPASS) return false
+        // The app's own config is the most specific answer, so it labels the row.
+        val trust = appTrust(uid, host)
+        if (trust == false) return passThrough(id, flow, ConnectionLabel.APP_TRUSTS_SYSTEM_ONLY)
+        if (reason == PassthroughPolicy.Reason.LEARNED) return passThrough(id, flow, ConnectionLabel.LEARNED_PASSTHROUGH)
+        // Config unknown: an app that rejected the CA on two hosts will reject it on the rest.
+        if (trust == null && uid != null && (policy?.learnedHosts(uid) ?: 0) >= APP_WIDE_AFTER) {
+            return passThrough(id, flow, ConnectionLabel.LEARNED_PASSTHROUGH)
         }
+        return true
+    }
+
+    /** True if a package on this UID accepts user CAs for [host], false if none do, null if unknown. */
+    private fun appTrust(uid: Int?, host: String): Boolean? {
+        val trust = uid?.let(packagesFor).orEmpty().map { trustsUser(it, host) }
+        return when {
+            trust.any { it == true } -> true
+            trust.isNotEmpty() && trust.all { it == false } -> false
+            else -> null
+        }
+    }
+
+    private fun hostKey(row: Connection) =
+        row.owner?.uid to (row.serverName ?: row.remote.address).trimEnd('.').lowercase()
+
+    private fun passThrough(id: Long, flow: Active, label: ConnectionLabel): Boolean {
+        active[id] = flow.copy(label = label)
         return false
     }
 
     override fun classified(id: Long, serverName: String, alpn: String, label: Long) {
         val flow = active[id] ?: return
         val mapped = engineLabel(label)
-        if (mapped == ConnectionLabel.CA_REJECTED || mapped == ConnectionLabel.SUSPECTED_PINNING) {
-            // Same host key the engine passes to decide: SNI, else the address.
-            policy?.learn(flow.row.owner?.uid, serverName.ifBlank { flow.row.remote.address })
+        // Same host key the engine passes to decide: SNI, else the address.
+        val host = serverName.ifBlank { flow.row.remote.address }
+        val uid = flow.row.owner?.uid
+        when (mapped) {
+            ConnectionLabel.CA_REJECTED -> policy?.learn(uid, host)
+            ConnectionLabel.SUSPECTED_PINNING -> {
+                // Apps that trust user CAs (browsers) also close spare connections
+                // unused, so they need a second silent close before passing through.
+                val key = uid to host.trimEnd('.').lowercase()
+                if (appTrust(uid, host) != true || suspicions.merge(key, 1, Int::plus)!! >= PINNING_STRIKES) {
+                    suspicions.remove(key)
+                    policy?.learn(uid, host)
+                }
+            }
+            else -> Unit
         }
         val updated = flow.copy(
             row = flow.row.copy(serverName = serverName.ifBlank { null }, alpn = alpn.ifBlank { null }),
-            label = if (flow.label == ConnectionLabel.LEARNED_PASSTHROUGH && mapped == ConnectionLabel.PASSTHROUGH) flow.label else mapped,
+            // Keep the reason decide() recorded for a pass-through.
+            label = if (flow.label != null && mapped == ConnectionLabel.PASSTHROUGH) flow.label else mapped,
         )
         active[id] = updated
         writer.offer(updated.row.copy(label = updated.label ?: ConnectionLabel.IN_PROGRESS))
@@ -281,6 +326,8 @@ internal class MetadataListener(
             }
         } else {
             val connection = active[id]?.row ?: return
+            // A request on this host clears earlier suspicion of pinning.
+            suspicions.remove(hostKey(connection))
             Exchange(connection.id, sequence.incrementAndGet(), System.currentTimeMillis(), method, url, protocol, headers)
                 .also { exchanges[exchange] = it }
         }

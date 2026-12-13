@@ -24,6 +24,8 @@ enum class ConnectionLabel {
     QUIC_BLOCKED,
     /** Passed through because this app rejected Weaver's CA for this host before. */
     LEARNED_PASSTHROUGH,
+    /** Passed through because the app's network security config trusts only system CAs. */
+    APP_TRUSTS_SYSTEM_ONLY,
 }
 
 /** Immutable snapshot. Elapsed times use the same monotonic clock within a session. */

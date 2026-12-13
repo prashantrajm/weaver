@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"slices"
@@ -214,6 +215,8 @@ func (s *session) interceptTLS(m *interceptor, client net.Conn, dst string, hell
 	err = server.HandshakeContext(hctx)
 	cancel()
 	if err != nil {
+		// The reason only, never the host, for diagnosing labels on a device.
+		log.Printf("weaver: app TLS handshake failed: %v", err)
 		s.e.listener.Classified(s.id, hello.sni, negotiated, handshakeLabel(err))
 		return true, err
 	}

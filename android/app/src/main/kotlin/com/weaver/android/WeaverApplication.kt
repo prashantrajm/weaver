@@ -50,6 +50,8 @@ internal class AppContainer(application: Application) {
     var resolveHost: (String) -> java.net.InetAddress = java.net.InetAddress::getByName
 
     val passthrough by lazy { PassthroughPolicy(PrefsRuleStorage(application)) }
+    /** A fresh reader per capture, so app updates are seen on the next start. */
+    var appTrust: () -> (String, String) -> Boolean? = { InstalledAppTrust(application)::trustsUser }
 
     var downloads: DownloadsWriter = MediaStoreDownloads(application.contentResolver)
 
