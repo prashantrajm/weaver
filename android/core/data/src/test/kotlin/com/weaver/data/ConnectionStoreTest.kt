@@ -36,6 +36,17 @@ class ConnectionStoreTest {
         }
     }
 
+    @Test fun resolvesOwnPackageBeforePersistence() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val uid = app.applicationInfo.uid
+        open().use { store ->
+            store.record("own") { writer -> writer.offer(initial.copy(owner = Owner(uid))) }
+        }
+        open().use { store ->
+            assertEquals(Owner(uid, app.packageName), store.observe("own").first().single().owner)
+        }
+    }
+
     @Test fun burstWritesPreserveLatestSnapshotForEveryId() = runBlocking {
         open().use { store ->
             store.record("burst") { writer ->

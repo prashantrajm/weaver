@@ -16,7 +16,8 @@ import kotlin.time.TimeSource
 /** One producer scope per session. Returning normally drains all accepted snapshots. */
 suspend fun ConnectionStore.record(session: String, produce: suspend (CaptureWriter) -> Unit) {
     require(session.isNotBlank())
-    CaptureWriter().run(produce) { batch -> write(session, batch) }
+    val owners = sessionOwners()
+    CaptureWriter().run(produce) { batch -> write(session, batch.map(owners::resolve)) }
 }
 
 class CaptureWriter internal constructor(capacity: Int = 1024) {

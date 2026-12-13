@@ -77,10 +77,14 @@ internal abstract class CaptureDatabase : RoomDatabase() {
 }
 
 /** A connection ID is unique only within its session. */
-class ConnectionStore private constructor(private val db: CaptureDatabase) : Closeable {
+class ConnectionStore private constructor(
+    private val db: CaptureDatabase,
+    private val packagesForUid: (Int) -> Array<String>?,
+) : Closeable {
     companion object {
         fun open(context: Context): ConnectionStore = ConnectionStore(
             Room.databaseBuilder(context.applicationContext, CaptureDatabase::class.java, "connections.db").build(),
+            context.applicationContext.packageManager::getPackagesForUid,
         )
     }
 
@@ -88,6 +92,8 @@ class ConnectionStore private constructor(private val db: CaptureDatabase) : Clo
         .map { rows -> rows.map(StoredConnection::snapshot) }
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default)
+
+    internal fun sessionOwners() = SessionOwners(packagesForUid)
 
     internal suspend fun write(session: String, batch: List<Connection>) {
         db.connections().write(batch.map { it.stored(session) })
