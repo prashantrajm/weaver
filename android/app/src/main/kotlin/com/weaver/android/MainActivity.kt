@@ -149,7 +149,7 @@ class MainActivity : ComponentActivity() {
                 val dropped by capture.dropped.collectAsStateWithLifecycle()
                 if (setup && !review) {
                     BackHandler { setup = false }
-                    SetupScreen(device, ::openVpnSettings, ::addTile) { setup = false }
+                    SetupScreen(device, ::openVpnSettings, ::openSecuritySettings, ::addTile) { setup = false }
                 } else {
                     InspectorScreen(
                         state, inspector::update, inspector::select,
@@ -159,6 +159,14 @@ class MainActivity : ComponentActivity() {
                     ) { setup = true }
                 }
             }
+        }
+    }
+
+    private fun openSecuritySettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.security_unavailable, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -172,12 +180,19 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun SetupScreen(device: String, onReviewVpn: () -> Unit, addTile: () -> Unit, onBack: () -> Unit) {
+private fun SetupScreen(
+    device: String,
+    onReviewVpn: () -> Unit,
+    onOpenSecurity: () -> Unit,
+    addTile: () -> Unit,
+    onBack: () -> Unit,
+) {
     val container = (LocalContext.current.applicationContext as WeaverApplication).container
     val scope = rememberCoroutineScope()
     var revision by remember { mutableIntStateOf(0) }
     var working by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<Int?>(null) }
+    var exported by remember { mutableStateOf<Int?>(null) }
     val status by remember(container, revision) {
         certificateStatuses(container.certificateFile, container.authority)
     }.collectAsStateWithLifecycle(
@@ -231,6 +246,11 @@ private fun SetupScreen(device: String, onReviewVpn: () -> Unit, addTile: () -> 
                     Text(stringResource(R.string.cert_limit), style = type.bodySmall)
                 }
                 CertificateAction(status.plan, working, failure, prepare)
+                if (status.plan == CaPlan.Reuse) {
+                    InstallGuide(exported, onOpenSecurity) {
+                        scope.launch { exported = exportCertificate(container.certificateFile, container.downloads) }
+                    }
+                }
             }
         }
     }
@@ -253,5 +273,23 @@ private fun CertificateAction(plan: CaPlan?, working: Boolean, @StringRes failur
     // A blocked plan already explains the same failure.
     failure?.takeIf { it != plan?.let(::planMessage) }?.let {
         Text(stringResource(it), color = MaterialTheme.colorScheme.error)
+    }
+}
+
+@Composable
+private fun InstallGuide(@StringRes exported: Int?, onOpenSecurity: () -> Unit, onExport: () -> Unit) {
+    Text(stringResource(R.string.install_title), style = MaterialTheme.typography.titleSmall)
+    Text(stringResource(R.string.install_intro))
+    Button(onClick = onExport) { Text(stringResource(R.string.export_action)) }
+    exported?.let {
+        Text(
+            stringResource(it, EXPORT_NAME),
+            color = if (it == R.string.export_done) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+        )
+    }
+    Text(stringResource(installSteps(Build.MANUFACTURER)))
+    Text(stringResource(R.string.install_paths_vary), style = MaterialTheme.typography.bodySmall)
+    androidx.compose.material3.OutlinedButton(onClick = onOpenSecurity) {
+        Text(stringResource(R.string.open_security))
     }
 }

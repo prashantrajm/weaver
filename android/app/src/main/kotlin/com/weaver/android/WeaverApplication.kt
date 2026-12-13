@@ -36,6 +36,8 @@ internal class AppContainer(application: Application) {
     /** Tests replace this before first use of [authority]; Robolectric has no AndroidKeyStore. */
     var caKeys: CaKeyStore = AndroidCaKeyStore()
 
+    var downloads: DownloadsWriter = MediaStoreDownloads(application.contentResolver)
+
     val authority by lazy { CertificateAuthority(certificateFile, caKeys, Build.MODEL) }
 
     val live = object : InspectorSession {

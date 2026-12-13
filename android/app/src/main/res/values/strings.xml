@@ -93,6 +93,17 @@
     <string name="cert_create">Create certificate</string>
     <string name="cert_replace">Replace certificate</string>
     <string name="cert_working">Preparing certificate…</string>
+    <string name="install_title">Install the certificate</string>
+    <string name="install_intro">Android 11 and later only accept CA certificates installed from Settings. Save the public certificate, then install it as a CA certificate.</string>
+    <string name="export_action">Save certificate to Downloads</string>
+    <string name="export_done">Saved %1$s to Downloads.</string>
+    <string name="export_failed">Weaver could not save %1$s to Downloads.</string>
+    <string name="export_not_ready">Create a current certificate before saving %1$s.</string>
+    <string name="install_steps_samsung">On Samsung One UI: Settings › Security and privacy › More security settings › Install from device storage › CA certificate. Choose Weaver-CA.crt in Downloads.</string>
+    <string name="install_steps_generic">On Pixel and similar devices: Settings › Security and privacy › More security and privacy › Encryption and credentials › Install a certificate › CA certificate. Choose Weaver-CA.crt in Downloads.</string>
+    <string name="install_paths_vary">Menu names differ between Android versions and manufacturers. If you cannot find these items, search Settings for “CA certificate”. Android shows a warning because an installed CA can read secure traffic from apps that trust it.</string>
+    <string name="open_security">Open security settings</string>
+    <string name="security_unavailable">Security settings are not available on this device.</string>
     <string name="cert_limit">This check cannot tell whether an app trusts the certificate.</string>
     <string name="failure_no_transfer">Weaver recorded no data in either direction before the connection failed.</string>
     <string name="failure_sent_only">Weaver recorded outgoing data but no reply before the connection failed.</string>

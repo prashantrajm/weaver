@@ -26,8 +26,11 @@ class WeaverInspectorTest {
     private val keys = MemoryCaKeys()
     private val container get() = (compose.activity.application as WeaverApplication).container
 
+    private val saved = mutableListOf<ByteArray>()
+
     @Before fun useSoftwareKeys() {
         container.caKeys = keys
+        container.downloads = DownloadsWriter { _, _, bytes -> saved += bytes; true }
     }
 
     private fun text(id: Int) = compose.activity.getString(id)
@@ -131,6 +134,20 @@ class WeaverInspectorTest {
         compose.onNodeWithText(text(R.string.cert_create)).assertDoesNotExist()
         org.junit.Assert.assertArrayEquals(bytes, file.readBytes())
         org.junit.Assert.assertEquals(1, keys.created)
+    }
+
+    @Test fun installGuideAppearsOnlyForACurrentCaAndSavesOnRequest() {
+        openSetupAndAwait(R.string.cert_create_hint)
+        compose.onNodeWithText(text(R.string.export_action)).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.cert_create)).performScrollTo().performClick()
+        awaitText(text(R.string.export_action))
+        org.junit.Assert.assertTrue(saved.isEmpty())
+        compose.onNodeWithText(text(R.string.install_steps_generic)).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText(text(R.string.export_action)).performScrollTo().performClick()
+        val done = compose.activity.getString(R.string.export_done, EXPORT_NAME)
+        awaitText(done)
+        compose.onNodeWithText(done).performScrollTo().assertIsDisplayed()
+        org.junit.Assert.assertArrayEquals(pem(container.certificateFile.readBytes()), saved.single())
     }
 
     @Test fun setupExplainsALostKeyAndReplacesOnRequest() {
