@@ -24,6 +24,8 @@ Intel. The iOS app is coming soon.
   On the Mac itself, apps are identified by their actual process (Safari,
   Chrome, curl…) with real icons, not guessed from the User-Agent
 - Request/response inspector with syntax-highlighted, collapsible bodies
+- Image previews, and animated previews of Rive (`.riv`) files with artboard
+  and state machine switching
 - HAR export
 - Standalone on-device capture on iOS — no desktop, no jailbreak *(coming soon)*
 
