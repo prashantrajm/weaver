@@ -27,6 +27,47 @@ class ExchangeStoreTest {
 
     private val request = Exchange(1, 10, 100, "GET", "https://api.example/a", "HTTP/2.0", "Accept: */*\n")
 
+    @Test fun backfillsVersionTwoAndKeepsIndexLive() = runBlocking {
+        val schema = java.io.File("schemas/com.weaver.data.CaptureDatabase/2.json")
+            .bufferedReader().use { org.json.JSONObject(it.readText()) }.getJSONObject("database")
+        val app = RuntimeEnvironment.getApplication()
+        app.openOrCreateDatabase("connections.db", 0, null).use { db ->
+            val tables = schema.getJSONArray("entities")
+            for (i in 0 until tables.length()) {
+                val table = tables.getJSONObject(i)
+                fun create(item: org.json.JSONObject) {
+                    db.execSQL(item.getString("createSql").replace("\${TABLE_NAME}", table.getString("tableName")))
+                }
+                create(table)
+                val indices = table.getJSONArray("indices")
+                for (j in 0 until indices.length()) create(indices.getJSONObject(j))
+            }
+            db.execSQL("""INSERT INTO exchanges VALUES
+                ('s',10,1,100,'GET','https://api.example/a','HTTP/2.0','Accept: */*',NULL,NULL,0,0,0,0)""")
+            db.version = 2
+        }
+        open().use { store ->
+            assertEquals(10L, store.search("s", "api.example Acc").first().single().id)
+            store.writeExchanges("s", listOf(request.copy(responseHeaders = "Content-Type: application/json")))
+            assertEquals(10L, store.search("s", "content-type JSON").first().single().id)
+        }
+    }
+
+    @Test fun searchIsLiteralScopedAndTracksUpdatesAndDeletes() = runBlocking {
+        open().use { store ->
+            for (session in listOf("s", "other")) store.writeExchanges(session, listOf(request))
+            assertEquals(listOf(request), store.search("s", "https://api.example").first())
+            assertTrue(store.search("s", "api OR missing").first().isEmpty())
+            assertTrue(store.search("s", "* -() \"").first().isEmpty())
+            store.writeExchanges("s", listOf(request.copy(requestHeaders = "Language: français")))
+            assertTrue(store.search("s", "Accept").first().isEmpty())
+            assertEquals(1, store.search("s", "franç").first().size)
+            store.clear("s")
+            assertTrue(store.search("s", "api").first().isEmpty())
+            assertEquals(listOf(request), store.search("other", "api").first())
+        }
+    }
+
     @Test fun latestExchangeSnapshotsPersistPerConnection() = runBlocking {
         val done = request.copy(status = 200, responseHeaders = "Content-Type: text/plain\n", responseBytes = 5,
             requestComplete = true, responseComplete = true)

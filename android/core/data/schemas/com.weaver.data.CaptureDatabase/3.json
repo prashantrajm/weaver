@@ -1,0 +1,313 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 3,
+    "identityHash": "714f312351a50a2c87fda5a8a24cdc12",
+    "entities": [
+      {
+        "tableName": "connections",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`session` TEXT NOT NULL, `id` INTEGER NOT NULL, `transport` TEXT NOT NULL, `startedAtMillis` INTEGER NOT NULL, `serverName` TEXT, `dnsName` TEXT, `domainGroup` TEXT NOT NULL, `alpn` TEXT, `label` TEXT NOT NULL, `bytesSent` INTEGER NOT NULL, `bytesReceived` INTEGER NOT NULL, `durationMillis` INTEGER, `local_address` TEXT NOT NULL, `local_port` INTEGER NOT NULL, `remote_address` TEXT NOT NULL, `remote_port` INTEGER NOT NULL, `app_uid` INTEGER, `app_packageName` TEXT, PRIMARY KEY(`session`, `id`))",
+        "fields": [
+          {
+            "fieldPath": "session",
+            "columnName": "session",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "transport",
+            "columnName": "transport",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startedAtMillis",
+            "columnName": "startedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "serverName",
+            "columnName": "serverName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "dnsName",
+            "columnName": "dnsName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "domainGroup",
+            "columnName": "domainGroup",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "alpn",
+            "columnName": "alpn",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "label",
+            "columnName": "label",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bytesSent",
+            "columnName": "bytesSent",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bytesReceived",
+            "columnName": "bytesReceived",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "durationMillis",
+            "columnName": "durationMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "local.address",
+            "columnName": "local_address",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "local.port",
+            "columnName": "local_port",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "remote.address",
+            "columnName": "remote_address",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "remote.port",
+            "columnName": "remote_port",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "owner.uid",
+            "columnName": "app_uid",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "owner.packageName",
+            "columnName": "app_packageName",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "session",
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_connections_session_startedAtMillis_id",
+            "unique": false,
+            "columnNames": [
+              "session",
+              "startedAtMillis",
+              "id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_connections_session_startedAtMillis_id` ON `${TABLE_NAME}` (`session`, `startedAtMillis`, `id`)"
+          },
+          {
+            "name": "index_connections_session_app_uid",
+            "unique": false,
+            "columnNames": [
+              "session",
+              "app_uid"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_connections_session_app_uid` ON `${TABLE_NAME}` (`session`, `app_uid`)"
+          },
+          {
+            "name": "index_connections_session_domainGroup",
+            "unique": false,
+            "columnNames": [
+              "session",
+              "domainGroup"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_connections_session_domainGroup` ON `${TABLE_NAME}` (`session`, `domainGroup`)"
+          }
+        ]
+      },
+      {
+        "tableName": "exchanges",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`session` TEXT NOT NULL, `id` INTEGER NOT NULL, `connectionId` INTEGER NOT NULL, `startedAtMillis` INTEGER NOT NULL, `method` TEXT NOT NULL, `url` TEXT NOT NULL, `protocol` TEXT NOT NULL, `requestHeaders` TEXT NOT NULL, `status` INTEGER, `responseHeaders` TEXT, `requestBytes` INTEGER NOT NULL, `responseBytes` INTEGER NOT NULL, `requestComplete` INTEGER NOT NULL, `responseComplete` INTEGER NOT NULL, PRIMARY KEY(`session`, `id`))",
+        "fields": [
+          {
+            "fieldPath": "session",
+            "columnName": "session",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "connectionId",
+            "columnName": "connectionId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startedAtMillis",
+            "columnName": "startedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "method",
+            "columnName": "method",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "url",
+            "columnName": "url",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "protocol",
+            "columnName": "protocol",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "requestHeaders",
+            "columnName": "requestHeaders",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "responseHeaders",
+            "columnName": "responseHeaders",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "requestBytes",
+            "columnName": "requestBytes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "responseBytes",
+            "columnName": "responseBytes",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "requestComplete",
+            "columnName": "requestComplete",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "responseComplete",
+            "columnName": "responseComplete",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "session",
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_exchanges_session_connectionId_id",
+            "unique": false,
+            "columnNames": [
+              "session",
+              "connectionId",
+              "id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_exchanges_session_connectionId_id` ON `${TABLE_NAME}` (`session`, `connectionId`, `id`)"
+          }
+        ]
+      },
+      {
+        "tableName": "exchange_search",
+        "createSql": "CREATE VIRTUAL TABLE IF NOT EXISTS `${TABLE_NAME}` USING FTS4(`url` TEXT NOT NULL, `requestHeaders` TEXT NOT NULL, `responseHeaders` TEXT, tokenize=unicode61, content=`exchanges`)",
+        "fields": [
+          {
+            "fieldPath": "url",
+            "columnName": "url",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "requestHeaders",
+            "columnName": "requestHeaders",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "responseHeaders",
+            "columnName": "responseHeaders",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": []
+        },
+        "ftsVersion": "FTS4",
+        "ftsOptions": {
+          "tokenizer": "unicode61",
+          "tokenizerArgs": [],
+          "contentTable": "exchanges",
+          "languageIdColumnName": "",
+          "matchInfo": "FTS4",
+          "notIndexedColumns": [],
+          "prefixSizes": [],
+          "preferredOrder": "ASC"
+        },
+        "contentSyncTriggers": [
+          "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_exchange_search_BEFORE_UPDATE BEFORE UPDATE ON `exchanges` BEGIN DELETE FROM `exchange_search` WHERE `docid`=OLD.`rowid`; END",
+          "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_exchange_search_BEFORE_DELETE BEFORE DELETE ON `exchanges` BEGIN DELETE FROM `exchange_search` WHERE `docid`=OLD.`rowid`; END",
+          "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_exchange_search_AFTER_UPDATE AFTER UPDATE ON `exchanges` BEGIN INSERT INTO `exchange_search`(`docid`, `url`, `requestHeaders`, `responseHeaders`) VALUES (NEW.`rowid`, NEW.`url`, NEW.`requestHeaders`, NEW.`responseHeaders`); END",
+          "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_exchange_search_AFTER_INSERT AFTER INSERT ON `exchanges` BEGIN INSERT INTO `exchange_search`(`docid`, `url`, `requestHeaders`, `responseHeaders`) VALUES (NEW.`rowid`, NEW.`url`, NEW.`requestHeaders`, NEW.`responseHeaders`); END"
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '714f312351a50a2c87fda5a8a24cdc12')"
+    ]
+  }
+}

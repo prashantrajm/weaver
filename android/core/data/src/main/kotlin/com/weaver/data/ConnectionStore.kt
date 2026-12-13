@@ -75,9 +75,11 @@ internal interface Connections {
 }
 
 @Database(
-    entities = [StoredConnection::class, StoredExchange::class],
-    version = 2,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    entities = [StoredConnection::class, StoredExchange::class, ExchangeSearch::class],
+    version = 3,
+    autoMigrations = [AutoMigration(from = 1, to = 2),
+        AutoMigration(from = 2, to = 3, spec = IndexExistingExchanges::class),
+    ],
 )
 internal abstract class CaptureDatabase : RoomDatabase() {
     abstract fun connections(): Connections
@@ -103,6 +105,15 @@ class ConnectionStore private constructor(
             .map { rows -> rows.map(StoredExchange::snapshot) }
             .distinctUntilChanged()
             .flowOn(Dispatchers.Default)
+
+    fun search(session: String, input: String): Flow<List<Exchange>> {
+        val expression = searchExpression(input)
+        if (expression.isEmpty()) return kotlinx.coroutines.flow.flowOf(emptyList())
+        return db.exchanges().search(session, expression)
+            .map { rows -> rows.map(StoredExchange::snapshot) }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
+    }
 
     internal suspend fun writeExchanges(session: String, batch: List<Exchange>) {
         db.exchanges().write(batch.map { it.stored(session) })

@@ -51,6 +51,13 @@ internal interface Exchanges {
     @Query("SELECT * FROM exchanges WHERE session = :session AND connectionId = :connectionId ORDER BY id")
     fun observe(session: String, connectionId: Long): Flow<List<StoredExchange>>
 
+    @Query("""
+        SELECT e.* FROM exchanges e JOIN exchange_search ON exchange_search.rowid = e.rowid
+        WHERE e.session = :session AND exchange_search MATCH :expression
+        ORDER BY e.startedAtMillis DESC, e.id DESC
+    """)
+    fun search(session: String, expression: String): Flow<List<StoredExchange>>
+
     @Query("DELETE FROM exchanges WHERE session = :session")
     suspend fun clear(session: String)
 }
