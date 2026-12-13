@@ -314,6 +314,15 @@ class WeaverInspectorTest {
         compose.onNodeWithText("198.51.100.10:443").assertIsDisplayed()
     }
 
+    @Config(sdk = [35], qualifiers = "en-rUS-w1250dp-h900dp")
+    @Test fun expandedLayoutKeepsListBesideDetails() {
+        seedHistory()
+        compose.onNodeWithText("forecast.example").performClick()
+        compose.onNodeWithText("[2001:db8::10]:443").assertIsDisplayed()
+        compose.onNodeWithText("news.example").assertIsDisplayed().performClick()
+        compose.onNodeWithText("198.51.100.10:443").assertIsDisplayed()
+    }
+
     @Test fun inspectSampleAndReturnToSearch() {
         seedHistory()
         compose.onNodeWithText("By domain").performClick()

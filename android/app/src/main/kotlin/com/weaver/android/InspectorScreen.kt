@@ -1,6 +1,10 @@
 package com.weaver.android
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffold
+import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
+import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
+import kotlinx.coroutines.launch
 import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.clickable
@@ -30,12 +34,12 @@ import com.weaver.model.ConnectionLabel
 import com.weaver.traffic.BodyPreview
 import com.weaver.traffic.ExchangeRow
 import com.weaver.traffic.FailureDetail
-import com.weaver.traffic.bodyPreview
 import com.weaver.traffic.Filter
 import com.weaver.traffic.GroupBy
 import com.weaver.traffic.TrafficQuery
 import com.weaver.traffic.TrafficRow
 
+@OptIn(androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 internal fun InspectorScreen(
     state: TrafficState,
@@ -54,6 +58,15 @@ internal fun InspectorScreen(
     loadMessages: suspend (Long) -> List<SocketMessage> = { emptyList() },
     onSetup: () -> Unit,
 ) {
+    val navigator = rememberListDetailPaneScaffoldNavigator<Long>()
+    LaunchedEffect(state.selected?.id) {
+        val id = state.selected?.id
+        if (id != null && navigator.currentDestination?.pane != ListDetailPaneScaffoldRole.Detail) {
+            navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, id)
+        } else if (id == null && navigator.currentDestination?.pane == ListDetailPaneScaffoldRole.Detail) {
+            navigator.navigateBack()
+        }
+    }
     val scroll = rememberLazyListState()
     val query = state.query
     LaunchedEffect(query) { scroll.scrollToItem(0) }
@@ -94,8 +107,8 @@ internal fun InspectorScreen(
     }
     Surface {
         Column(Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-            val content = Modifier.widthIn(max = 720.dp).fillMaxSize()
-            Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            val content = Modifier.fillMaxSize()
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.traffic), style = MaterialTheme.typography.headlineMedium)
@@ -113,100 +126,109 @@ internal fun InspectorScreen(
             }
             if (dropped > 0) Text(stringResource(R.string.dropped, dropped), color = MaterialTheme.colorScheme.error)
             HorizontalDivider()
-            if (state.selected != null) {
-                ConnectionDetail(state.selected, state.exchanges, loadBody, loadMessages, content) { select(null) }
-                return@Column
-            }
-            LazyColumn(state = scroll, modifier = content, contentPadding = PaddingValues(vertical = 12.dp)) {
-                if (state.loading || state.storageError || !state.hasRecords) {
-                    item {
-                        Column(
-                            Modifier.fillMaxWidth().padding(32.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            when {
-                                state.loading -> CircularProgressIndicator()
-                                state.storageError -> {
-                                    Text(stringResource(R.string.storage_error))
-                                    Button(onClick = retry) { Text(stringResource(R.string.retry)) }
+            ListDetailPaneScaffold(
+                directive = navigator.scaffoldDirective,
+                value = navigator.scaffoldValue,
+                detailPane = {
+                    if (state.selected == null) Box(content, contentAlignment = Alignment.Center) {
+                        Text("Select a connection")
+                    } else androidx.compose.runtime.key(state.selected.id) {
+                        ConnectionDetail(state.selected, state.exchanges, loadBody, loadMessages, content) { select(null) }
+                    }
+                },
+                listPane = {
+                    LazyColumn(state = scroll, modifier = content, contentPadding = PaddingValues(vertical = 12.dp)) {
+                        if (state.loading || state.storageError || !state.hasRecords) {
+                            item {
+                                Column(
+                                    Modifier.fillMaxWidth().padding(32.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    when {
+                                        state.loading -> CircularProgressIndicator()
+                                        state.storageError -> {
+                                            Text(stringResource(R.string.storage_error))
+                                            Button(onClick = retry) { Text(stringResource(R.string.retry)) }
+                                        }
+                                        else -> {
+                                            Text(stringResource(if (active) R.string.waiting else R.string.no_records), style = MaterialTheme.typography.titleMedium)
+                                            Text(stringResource(if (active) R.string.waiting_info else R.string.capture_info))
+                                        }
+                                    }
                                 }
-                                else -> {
-                                    Text(stringResource(if (active) R.string.waiting else R.string.no_records), style = MaterialTheme.typography.titleMedium)
-                                    Text(stringResource(if (active) R.string.waiting_info else R.string.capture_info))
+                            }
+                            return@LazyColumn
+                        }
+                        item {
+                            if (active) Text(
+                                stringResource(R.string.live_window, LIVE_LIMIT),
+                                modifier = Modifier.padding(horizontal = 20.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            OutlinedTextField(
+                                value = query.search,
+                                onValueChange = { update(query.copy(search = it)) },
+                                label = { Text(stringResource(R.string.search)) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                            )
+                            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                GroupBy.entries.forEach { group ->
+                                    FilterChip(query.groupBy == group, { update(query.copy(groupBy = group)) }, {
+                                        Text(stringResource(if (group == GroupBy.APP) R.string.by_app else R.string.by_domain))
+                                    })
+                                }
+                                VerticalDivider(Modifier.height(32.dp).align(Alignment.CenterVertically))
+                                Filter.entries.forEach { filter ->
+                                    FilterChip(query.filter == filter, { update(query.copy(filter = filter)) }, {
+                                        Text(filter.title())
+                                    })
                                 }
                             }
                         }
-                    }
-                    return@LazyColumn
-                }
-                item {
-                    if (active) Text(
-                        stringResource(R.string.live_window, LIVE_LIMIT),
-                        modifier = Modifier.padding(horizontal = 20.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    OutlinedTextField(
-                        value = query.search,
-                        onValueChange = { update(query.copy(search = it)) },
-                        label = { Text(stringResource(R.string.search)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                    )
-                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GroupBy.entries.forEach { group ->
-                            FilterChip(query.groupBy == group, { update(query.copy(groupBy = group)) }, {
-                                Text(stringResource(if (group == GroupBy.APP) R.string.by_app else R.string.by_domain))
-                            })
+                        if (state.groups.isEmpty()) {
+                            item {
+                                Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(stringResource(R.string.no_results))
+                                    TextButton(onClick = { update(TrafficQuery(groupBy = query.groupBy)) }) {
+                                        Text(stringResource(R.string.clear_filters))
+                                    }
+                                }
+                            }
                         }
-                        VerticalDivider(Modifier.height(32.dp).align(Alignment.CenterVertically))
-                        Filter.entries.forEach { filter ->
-                            FilterChip(query.filter == filter, { update(query.copy(filter = filter)) }, {
-                                Text(filter.title())
-                            })
+                        state.groups.forEach { group ->
+                            item {
+                                Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+                                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        if (query.groupBy == GroupBy.APP) AppIcon(group.title)
+                                        Text(group.title, style = MaterialTheme.typography.titleSmall)
+                                    }
+                                }
+                            }
+                            items(group.rows, key = { it.id }) { row ->
+                                ListItem(
+                                    content = { Text(if (query.groupBy == GroupBy.APP) row.domain else row.app) },
+                                    supportingContent = {
+                                        Text(row.summary ?: row.protocol, maxLines = 2)
+                                        if (row.dnsHint) Text(stringResource(R.string.dns_match, row.remote))
+                                    },
+                                    trailingContent = { Text(row.label.title()) },
+                                    modifier = Modifier.clickable { select(row) },
+                                )
+                                HorizontalDivider()
+                            }
                         }
-                    }
-                }
-                if (state.groups.isEmpty()) {
-                    item {
-                        Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(stringResource(R.string.no_results))
-                            TextButton(onClick = { update(TrafficQuery(groupBy = query.groupBy)) }) {
-                                Text(stringResource(R.string.clear_filters))
+                        if (!active) item {
+                            TextButton(onClick = { clearing = true }, modifier = Modifier.padding(horizontal = 12.dp)) {
+                                Text(stringResource(R.string.clear_history))
                             }
                         }
                     }
-                }
-                state.groups.forEach { group ->
-                    item {
-                        Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                if (query.groupBy == GroupBy.APP) AppIcon(group.title)
-                                Text(group.title, style = MaterialTheme.typography.titleSmall)
-                            }
-                        }
-                    }
-                    items(group.rows, key = { it.id }) { row ->
-                        ListItem(
-                            content = { Text(if (query.groupBy == GroupBy.APP) row.domain else row.app) },
-                            supportingContent = {
-                                Text(row.summary ?: row.protocol, maxLines = 2)
-                                if (row.dnsHint) Text(stringResource(R.string.dns_match, row.remote))
-                            },
-                            trailingContent = { Text(row.label.title()) },
-                            modifier = Modifier.clickable { select(row) },
-                        )
-                        HorizontalDivider()
-                    }
-                }
-                if (!active) item {
-                    TextButton(onClick = { clearing = true }, modifier = Modifier.padding(horizontal = 12.dp)) {
-                        Text(stringResource(R.string.clear_history))
-                    }
-                }
-            }
+                },
+            )
         }
     }
 }
@@ -249,6 +271,7 @@ private fun ConnectionDetail(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(row.domain, style = MaterialTheme.typography.headlineMedium)
                 Text(row.label.title(), color = MaterialTheme.colorScheme.primary)
+                row.label.description()?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 row.failure?.let { failure ->
                     Text(stringResource(failure.explanation()), style = MaterialTheme.typography.bodyMedium)
                 }
@@ -287,15 +310,16 @@ private fun ExchangeItem(
                 "${exchange.method} ${exchange.status ?: stringResource(R.string.awaiting_response)} · ${exchange.path}",
                 style = MaterialTheme.typography.bodyMedium, maxLines = if (open) Int.MAX_VALUE else 2,
             )
+            if (open) ExchangeActions(exchange.id)
             if (open) SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(exchange.url, style = MaterialTheme.typography.bodySmall)
                     Text(exchange.protocol, style = MaterialTheme.typography.labelMedium)
                     Text(stringResource(R.string.request_headers), style = MaterialTheme.typography.labelLarge)
-                    Text(exchange.requestHeaders.ifEmpty { "—" }, style = MaterialTheme.typography.bodySmall)
+                    HeaderFields(exchange.requestHeaders)
                     Body(exchange, false, exchange.requestHeaders, exchange.requestBytes, loadBody)
                     Text(stringResource(R.string.response_headers), style = MaterialTheme.typography.labelLarge)
-                    Text(exchange.responseHeaders ?: stringResource(R.string.awaiting_response), style = MaterialTheme.typography.bodySmall)
+                    HeaderFields(exchange.responseHeaders ?: stringResource(R.string.awaiting_response))
                     if (exchange.status == 101) Messages(exchange.id, loadMessages)
                     else if (exchange.complete) Body(exchange, true, exchange.responseHeaders, exchange.responseBytes, loadBody)
                 }
@@ -328,11 +352,31 @@ private fun Messages(exchange: Long, loadMessages: suspend (Long) -> List<Socket
 
 @Composable
 private fun Body(exchange: ExchangeRow, response: Boolean, headers: String?, total: Long, loadBody: suspend (Long, Boolean) -> ByteArray?) {
-    val preview by produceState<BodyPreview?>(null, exchange.id, response, total) {
-        value = bodyPreview(loadBody(exchange.id, response), headers, total)
+    val preview by produceState<BodyDetail?>(null, exchange.id, response, total, headers) {
+        val bytes = loadBody(exchange.id, response)
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            describeBody(bytes, headers, total)
+        }
     }
+    var mode by rememberSaveable(exchange.id, response) { mutableStateOf(BodyMode.RAW) }
     Text(stringResource(if (response) R.string.response_body else R.string.request_body), style = MaterialTheme.typography.labelLarge)
-    when (val body = preview) {
+    preview?.let { detail ->
+        if (detail.modes.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            detail.modes.forEach { option ->
+                FilterChip(option == mode, { mode = option }, { Text(option.title) })
+            }
+        }
+        when (mode) {
+            BodyMode.IMAGE -> detail.bitmap?.let {
+                androidx.compose.foundation.Image(it.asImageBitmap(), "Captured image", Modifier.fillMaxWidth().heightIn(max = 360.dp))
+                return
+            }
+            BodyMode.HEX -> detail.hex?.let { Text(it, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace); return }
+            BodyMode.PRETTY -> detail.formatted?.let { Text(it, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace); return }
+            BodyMode.RAW -> Unit
+        }
+    }
+    when (val body = preview?.raw) {
         null -> Text(stringResource(R.string.loading_body), style = MaterialTheme.typography.bodySmall)
         BodyPreview.Empty -> Text(stringResource(R.string.empty_body), style = MaterialTheme.typography.bodySmall)
         is BodyPreview.Binary -> Text(stringResource(R.string.binary_body, body.size), style = MaterialTheme.typography.bodySmall)
@@ -388,4 +432,26 @@ private fun FailureDetail.explanation() = when (this) {
     FailureDetail.POSSIBLE_PINNING -> R.string.failure_possible_pinning
     FailureDetail.PROTOCOL_ERROR -> R.string.failure_protocol
     FailureDetail.INVALID_SERVER_CERTIFICATE -> R.string.failure_invalid_cert
+}
+
+@Composable
+private fun HeaderFields(headers: String) {
+    val lines = remember(headers) { headerLines(headers) }
+    lines.forEach { line ->
+        Text(line, style = MaterialTheme.typography.bodySmall, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+        HorizontalDivider()
+    }
+}
+
+@Composable
+private fun ExchangeActions(id: Long) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val actions = remember(context) { ExportActions(context) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton({ scope.launch { actions.copyRequest(id, false) } }) { Text("Copy as cURL") }
+        TextButton({ scope.launch { actions.copyRequest(id, true) } }) { Text("Share request") }
+    }
+    Text("URLs and bodies may contain private data. Cookie and authorization headers are omitted.",
+        style = MaterialTheme.typography.bodySmall)
 }

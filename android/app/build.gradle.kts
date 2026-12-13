@@ -54,5 +54,7 @@ dependencies {
     testImplementation(libs.compose.test)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3)
+    implementation("androidx.compose.material3.adaptive:adaptive-layout:1.2.0")
+    implementation("androidx.compose.material3.adaptive:adaptive-navigation:1.2.0")
     implementation(libs.activity.compose)
 }

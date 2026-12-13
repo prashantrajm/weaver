@@ -99,3 +99,29 @@ internal class HarWriter(private val output: Writer) {
         output.flush()
     }
 }
+
+internal class ExportActions(private val context: android.content.Context) {
+    private val store get() = (context.applicationContext as WeaverApplication).container.store
+
+    suspend fun copyRequest(id: Long, share: Boolean) {
+        val command = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            store.exchange(LIVE_SESSION, id)?.curl(store.bodies.read(LIVE_SESSION, id, false))
+        }
+        if (command == null || command.toByteArray().size > 250_000) {
+            android.widget.Toast.makeText(context, "Request unavailable, incomplete, binary or too large to copy.",
+                android.widget.Toast.LENGTH_LONG).show()
+        } else if (share) {
+            val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(android.content.Intent.EXTRA_TEXT, command)
+            }
+            context.startActivity(android.content.Intent.createChooser(intent, "Share request"))
+        } else {
+            val clip = android.content.ClipData.newPlainText("Request", command)
+            clip.description.extras = android.os.PersistableBundle().apply {
+                putBoolean("android.content.extra.IS_SENSITIVE", true)
+            }
+            context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(clip)
+        }
+    }
+}
