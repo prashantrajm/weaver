@@ -17,3 +17,4 @@ dependencyResolutionManagement {
 rootProject.name = "Weaver"
 include(":core:model")
 include(":app")
+include(":feature:traffic")
