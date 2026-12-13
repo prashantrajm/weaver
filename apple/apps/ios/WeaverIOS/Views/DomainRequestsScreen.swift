@@ -6,14 +6,25 @@ import InspectorKit
 /// The request list for one domain (or app), pushed from the home list. Each
 /// row is a compact request summary; tapping pushes the detail screen. Row
 /// formatting comes entirely from `FlowPresentation` so the view stays thin.
+///
+/// Searchable across this host's requests: URL (with method and status code)
+/// by default, or headers, bodies, or everything via the search scopes. Body
+/// searches run off the main thread.
 struct DomainRequestsScreen: View {
     @EnvironmentObject var store: IOSCaptureStore
     @EnvironmentObject var inspector: InspectorViewModel
     let selection: SidebarSelection
 
+    @State private var query = ""
+    @State private var scope: FlowSearchScope = .url
+    /// Result of the last background (header/body) search; nil until it lands.
+    @State private var backgroundMatches: Set<Flow.ID>?
+
+    private var trimmedQuery: String { query.trimmingCharacters(in: .whitespaces) }
+
     var body: some View {
         List {
-            ForEach(flows) { flow in
+            ForEach(visibleFlows) { flow in
                 NavigationLink(value: flow.id) {
                     RequestRow(flow: flow)
                 }
@@ -22,6 +33,16 @@ struct DomainRequestsScreen: View {
         .listStyle(.plain)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: "Search \(scope.rawValue.lowercased())")
+        .searchScopes($scope, activation: .onSearchPresentation) {
+            ForEach(FlowSearchScope.allCases) { Text($0.rawValue).tag($0) }
+        }
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .task(id: BackgroundSearchKey(query: trimmedQuery, scope: scope, flowIDs: flows.map(\.id))) {
+            await runBackgroundSearch()
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if case .domain(let host) = selection {
@@ -35,8 +56,50 @@ struct DomainRequestsScreen: View {
             if flows.isEmpty {
                 ContentUnavailableView("No requests", systemImage: "tray",
                                        description: Text("Nothing matches the current filter here yet."))
+            } else if !trimmedQuery.isEmpty, visibleFlows.isEmpty, !isSearchPending {
+                ContentUnavailableView.search(text: trimmedQuery)
             }
         }
+    }
+
+    // MARK: - Search
+
+    private struct BackgroundSearchKey: Equatable {
+        let query: String
+        let scope: FlowSearchScope
+        let flowIDs: [Flow.ID]
+    }
+
+    private var isSearchPending: Bool {
+        !trimmedQuery.isEmpty && scope.isExpensive && backgroundMatches == nil
+    }
+
+    /// `flows` narrowed by the search. URL search is cheap and runs inline;
+    /// header/body search uses the background result (all rows stay visible
+    /// until the first one arrives).
+    private var visibleFlows: [Flow] {
+        guard !trimmedQuery.isEmpty else { return flows }
+        if scope.isExpensive {
+            guard let backgroundMatches else { return flows }
+            return flows.filter { backgroundMatches.contains($0.id) }
+        }
+        return flows.filter { FlowSearch.matches($0, query: trimmedQuery, scope: scope) }
+    }
+
+    private func runBackgroundSearch() async {
+        guard !trimmedQuery.isEmpty, scope.isExpensive else {
+            backgroundMatches = nil
+            return
+        }
+        // Debounce typing; .task(id:) cancels this when the inputs change.
+        try? await Task.sleep(for: .milliseconds(200))
+        guard !Task.isCancelled else { return }
+        let snapshot = flows, query = trimmedQuery, scope = scope
+        let ids = await Task.detached(priority: .userInitiated) {
+            FlowSearch.matchingIDs(snapshot, query: query, scope: scope)
+        }.value
+        guard !Task.isCancelled else { return }
+        backgroundMatches = ids
     }
 
     private var title: String {

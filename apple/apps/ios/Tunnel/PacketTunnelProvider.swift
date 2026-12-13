@@ -1,5 +1,6 @@
 import NetworkExtension
 import os
+import WeaverCore
 
 /// The on-device packet tunnel — the extension process that captures traffic in
 /// the background. It claims the IPv4 default route, hands every packet to a
@@ -8,13 +9,24 @@ import os
 /// shared App Group store the app reads.
 ///
 /// IPv6 is deliberately left unrouted so v6 traffic flows natively and keeps
-/// working while iteration 1 covers IPv4. Decryption (MITM with the shared CA)
-/// replaces the plain relay in the next increment; today this captures every
-/// connection + its host while preserving connectivity.
+/// working while capture covers IPv4. `:443` is decrypted by the in-extension
+/// MITM proxy when the shared CA is present; everything else is relayed and
+/// recorded at the connection level.
+///
+/// Capture settings (bypass list, HTTP/3 blocking, recording) are edited in the
+/// app and read here from the App Group, then re-read whenever the app posts
+/// `SharedCaptureSettings.changedNotification`.
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private let log = Logger(subsystem: "com.weaver.ios.tunnel", category: "tunnel")
     private var stack: TunnelStack?
     private var mitm: MITMProxy?
+    private var captureStore: SharedCaptureStore?
+
+    private let settings = AppGroup.identifier.flatMap(SharedCaptureSettings.init(appGroup:))
+    private let filter = HostFilter()
+    private let isRecording = LockedFlag(true)
+    private let signalQueue = DispatchQueue(label: "com.weaver.tunnel.signals")
+    private var observations: [SharedCaptureSettings.Observation] = []
 
     override func startTunnel(options: [String: NSObject]?,
                               completionHandler: @escaping (Error?) -> Void) {
@@ -34,14 +46,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 completionHandler(error)
                 return
             }
+            Self.apply(self.settings, filter: self.filter, isRecording: self.isRecording)
+
             // Start the in-extension MITM proxy; :443 connections are decrypted
             // through it. If the CA hasn't been exported yet, it returns nil and
             // 443 falls back to an encrypted relay (still captured, not decrypted).
-            let mitm = MITMProxy()
+            let mitm = MITMProxy(filter: self.filter, isRecording: self.isRecording)
             let mitmPort = mitm.start()
             self.mitm = mitm
 
-            let store = SharedCaptureStore()
+            let store = SharedCaptureStore(isRecording: self.isRecording)
+            self.captureStore = store
+            self.observeApp(mitm: mitm, store: store)
             self.stack = TunnelStack(
                 writePacket: { [weak self] packet in
                     self?.packetFlow.writePackets([packet], withProtocols: [AF_INET as NSNumber])
@@ -52,6 +68,35 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             self.readPackets()
             completionHandler(nil)
         }
+    }
+
+    /// Load the app's capture settings into this process's live state.
+    private static func apply(_ settings: SharedCaptureSettings?, filter: HostFilter,
+                              isRecording: LockedFlag) {
+        guard let settings else { return }
+        settings.apply(to: filter)
+        isRecording.value = settings.isRecording
+    }
+
+    /// React to the app: re-read settings when they change, empty the stores
+    /// when the user clears the capture. The handlers capture only the
+    /// thread-safe pieces they touch, never the provider itself.
+    private func observeApp(mitm: MITMProxy, store: SharedCaptureStore?) {
+        let settings = self.settings
+        let filter = self.filter
+        let isRecording = self.isRecording
+        let changed = SharedCaptureSettings.observe(
+            SharedCaptureSettings.changedNotification, queue: signalQueue
+        ) {
+            Self.apply(settings, filter: filter, isRecording: isRecording)
+        }
+        let cleared = SharedCaptureSettings.observe(
+            SharedCaptureSettings.clearNotification, queue: signalQueue
+        ) {
+            mitm.clear()
+            store?.clear()
+        }
+        observations = [changed, cleared].compactMap { $0 }
     }
 
     private func readPackets() {
@@ -65,8 +110,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     override func stopTunnel(with reason: NEProviderStopReason,
                              completionHandler: @escaping () -> Void) {
         log.log("stopTunnel: \(String(describing: reason))")
+        observations.removeAll()
         stack?.shutdown()
         stack = nil
+        captureStore = nil
         mitm?.stop()
         mitm = nil
         completionHandler()

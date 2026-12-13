@@ -39,12 +39,85 @@ public enum BodyRenderer {
         return hexDump(data)
     }
 
+    /// Splits rendered body text into pieces small enough to draw as separate
+    /// SwiftUI `Text` views.
+    ///
+    /// A single `Text` is drawn into one layer, and a layer taller or wider than
+    /// the GPU's texture limit (~16k px) renders blank. A pretty-printed 50 KB
+    /// JSON response is thousands of lines, far past that, so the body showed
+    /// nothing. Each chunk holds at most `maxLines` lines and `maxCharacters`
+    /// characters, and a single line longer than that (minified JSON) is split
+    /// across chunks. Joining the chunks with "\n" gives back the original text,
+    /// except where an over-long line was split.
+    public static func chunks(_ text: String, maxLines: Int = defaultChunkLines,
+                              maxCharacters: Int = defaultChunkCharacters) -> [String] {
+        chunkRanges(in: text, maxLines: maxLines, maxCharacters: maxCharacters)
+            .map { String(text[$0]) }
+    }
+
+    public static let defaultChunkLines = 60
+    public static let defaultChunkCharacters = 3_000
+
+    /// The ranges of `text` that `chunks` returns. A chunk never contains the
+    /// newline that separates it from the next one, so the ranges are exactly
+    /// the text minus those separators (the syntax highlighter relies on this
+    /// to split colored runs at the same places).
+    public static func chunkRanges(in text: String, maxLines: Int = defaultChunkLines,
+                                   maxCharacters: Int = defaultChunkCharacters) -> [Range<String.Index>] {
+        precondition(maxLines > 0 && maxCharacters > 0)
+        var result: [Range<String.Index>] = []
+        // Pieces in the current chunk. Consecutive pieces are either separated
+        // by one newline or (for a split line) adjacent, and a split line's
+        // full-size pieces always sit alone, so first.lower..<last.upper is the
+        // chunk's exact text.
+        var current: [Substring] = []
+        var currentCharacters = 0
+
+        func flush() {
+            guard let first = current.first, let last = current.last else { return }
+            result.append(first.startIndex..<last.endIndex)
+            current.removeAll(keepingCapacity: true)
+            currentCharacters = 0
+        }
+
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            // Cut an over-long line into pieces that each fit on their own.
+            var pieces: [Substring] = []
+            var rest = line[...]
+            while rest.count > maxCharacters {
+                let cut = rest.index(rest.startIndex, offsetBy: maxCharacters)
+                pieces.append(rest[..<cut])
+                rest = rest[cut...]
+            }
+            pieces.append(rest)
+
+            for piece in pieces {
+                if current.count == maxLines
+                    || (!current.isEmpty && currentCharacters + piece.count > maxCharacters) {
+                    flush()
+                }
+                current.append(piece)
+                currentCharacters += piece.count
+            }
+        }
+        flush()
+        return result
+    }
+
+    /// Pretty-printed JSON with keys in the server's order and numbers exactly
+    /// as sent (`JSONValue`), or nil if the body isn't valid JSON (for example
+    /// when it was cut off at the capture size limit).
     private static func prettyJSON(_ data: Data) -> String? {
-        guard let object = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]),
-              let pretty = try? JSONSerialization.data(withJSONObject: object,
-                                                       options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-        else { return nil }
-        return String(data: pretty, encoding: .utf8)
+        (try? JSONValue.parse(data))?.prettyPrinted()
+    }
+
+    /// Whether to offer the JSON tree for this body: a JSON content type, or a
+    /// body whose first non-whitespace byte opens an object or array.
+    public static func looksLikeJSON(_ data: Data?, contentType: String?) -> Bool {
+        guard let data, !data.isEmpty else { return false }
+        if (contentType ?? "").lowercased().contains("json") { return true }
+        let first = data.prefix(64).first { ![0x20, 0x09, 0x0A, 0x0D, 0xEF, 0xBB, 0xBF].contains($0) }
+        return first == UInt8(ascii: "{") || first == UInt8(ascii: "[")
     }
 
     /// Lightweight XML/HTML indenter — enough to make a one-line document

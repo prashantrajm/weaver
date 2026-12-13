@@ -3,8 +3,8 @@ import SwiftUI
 import WeaverCore
 import InspectorKit
 
-/// Certificate detail screen, pushed from Settings ▸ Tools in the App Store
-/// (in-app-proxy) build. Wraps the shared `CertificateSetupSection`; navigation
+/// Certificate detail screen, pushed from Settings ▸ Tools and from the
+/// Traffic tab's empty state. Wraps the shared `CertificateSetupSection`; navigation
 /// is owned by the presenting stack.
 struct CertificateScreen: View {
     var body: some View {

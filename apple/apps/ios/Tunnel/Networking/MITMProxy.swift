@@ -13,21 +13,29 @@ final class MITMProxy: @unchecked Sendable {
     private let port: UInt16
     private var server: ProxyServer?
     private let flowStore: SharedFlowStore?
+    private let filter: HostFilter
     private var handler: FlowHandler?
 
     /// The loopback port the stack should CONNECT to, or nil if the proxy
     /// couldn't start (no CA yet) — in which case 443 falls back to relay.
     private(set) var listenPort: UInt16?
 
-    init(port: UInt16 = 9099) {
+    /// `filter` is the live bypass list and `isRecording` gates new flows;
+    /// both are owned by the provider and updated when the app changes them.
+    init(port: UInt16 = 9099, filter: HostFilter, isRecording: LockedFlag) {
         self.port = port
-        self.flowStore = SharedFlowStore()
+        self.filter = filter
+        self.flowStore = SharedFlowStore(isRecording: isRecording)
+    }
+
+    /// Drop every decrypted flow captured so far.
+    func clear() {
+        flowStore?.clear()
     }
 
     /// Load the shared CA and start the proxy. Returns the port on success.
     func start() -> UInt16? {
-        guard let caDir = FileManager.default
-                .containerURL(forSecurityApplicationGroupIdentifier: appGroupID)?
+        guard let caDir = AppGroup.containerURL?
                 .appendingPathComponent("CA", isDirectory: true),
               let ca = (try? SharedCAStorage.load(from: caDir)) ?? nil else {
             log.error("shared CA not found — open the app once so it can export the CA")
@@ -36,7 +44,7 @@ final class MITMProxy: @unchecked Sendable {
         let handler = FlowHandler(store: flowStore)
         self.handler = handler
         let server = ProxyServer(host: "127.0.0.1", port: Int(port), ca: ca,
-                                 events: handler, threads: 2)
+                                 events: handler, filter: filter, threads: 2)
         do {
             try server.start()
             self.server = server
@@ -73,11 +81,14 @@ final class SharedFlowStore: @unchecked Sendable {
     private let url: URL
     private let queue = DispatchQueue(label: "com.weaver.flowstore")
     private var records: [SharedFlowRecord] = []
+    /// While off, new requests are not recorded; ones already listed still
+    /// receive their response.
+    private let isRecording: LockedFlag
 
-    init?() {
-        guard let container = FileManager.default
-            .containerURL(forSecurityApplicationGroupIdentifier: appGroupID) else { return nil }
+    init?(isRecording: LockedFlag) {
+        guard let container = AppGroup.containerURL else { return nil }
         self.url = container.appendingPathComponent("flows.json")
+        self.isRecording = isRecording
     }
 
     func upsert(_ record: SharedFlowRecord) {
@@ -85,14 +96,26 @@ final class SharedFlowStore: @unchecked Sendable {
             if let i = self.records.firstIndex(where: { $0.id == record.id }) {
                 self.records[i] = record
             } else {
+                guard self.isRecording.value else { return }
                 self.records.append(record)
                 if self.records.count > Self.cap {
                     self.records.removeFirst(self.records.count - Self.cap)
                 }
             }
-            if let data = try? JSONEncoder.iso.encode(self.records) {
-                try? data.write(to: self.url, options: .atomic)
-            }
+            self.flush()
+        }
+    }
+
+    func clear() {
+        queue.async {
+            self.records.removeAll()
+            self.flush()
+        }
+    }
+
+    private func flush() {
+        if let data = try? JSONEncoder.iso.encode(records) {
+            try? data.write(to: url, options: .atomic)
         }
     }
 }

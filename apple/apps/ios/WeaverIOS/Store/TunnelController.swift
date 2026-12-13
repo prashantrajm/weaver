@@ -1,16 +1,20 @@
-#if os(iOS) && WEAVER_VPN
+#if os(iOS)
 import Foundation
 import NetworkExtension
 import Combine
 
-/// App-side control of the packet-tunnel VPN. Installs the VPN configuration
-/// (the profile the user approves once), starts/stops it, and publishes live
-/// status — so the app can offer the one-button "turn on capture" flow instead
-/// of manual Wi-Fi proxy setup. The capture itself runs in the
-/// `PacketTunnelProvider` extension; this just drives its lifecycle.
+/// App-side control of the packet-tunnel VPN, the app's primary capture path.
+/// Installs the VPN configuration (the profile the user approves once),
+/// starts/stops it, and publishes live status for the one-button "turn on
+/// capture" flow. The capture itself runs in the `PacketTunnelProvider`
+/// extension; this just drives its lifecycle.
 @MainActor
 final class TunnelController: ObservableObject {
-    static let providerBundleID = "com.weaver.ios.tunnel"
+    /// The embedded extension's bundle ID: always `<app bundle ID>.tunnel`
+    /// (see project.yml).
+    static var providerBundleID: String {
+        (Bundle.main.bundleIdentifier ?? "") + ".tunnel"
+    }
 
     @Published private(set) var status: NEVPNStatus = .invalid
     @Published private(set) var lastError: String?
@@ -19,6 +23,23 @@ final class TunnelController: ObservableObject {
     nonisolated(unsafe) private var statusObserver: NSObjectProtocol?
 
     var isActive: Bool { status == .connected || status == .connecting || status == .reasserting }
+
+    /// True while the system is moving between on and off; controls should
+    /// wait rather than send another start/stop.
+    var isTransitioning: Bool { status == .connecting || status == .disconnecting }
+
+    /// One-line, user-facing description of the tunnel state.
+    var statusText: String {
+        switch status {
+        case .connected: return "Running and capturing traffic"
+        case .connecting: return "Connecting…"
+        case .disconnecting: return "Stopping…"
+        case .reasserting: return "Reconnecting…"
+        case .disconnected: return "Off"
+        case .invalid: return "Not installed yet"
+        @unknown default: return "Unknown"
+        }
+    }
 
     init() {
         statusObserver = NotificationCenter.default.addObserver(
@@ -72,11 +93,26 @@ final class TunnelController: ObservableObject {
     }
 
     /// Install (if needed) and start the tunnel.
+    ///
+    /// iOS allows one enabled VPN configuration at a time: starting another
+    /// app's VPN quietly disables ours, and it stays disabled after that VPN
+    /// stops (`NEVPNError.configurationDisabled`). So reload the saved
+    /// configuration first, re-enable it when needed, and retry once if the
+    /// system still reports it disabled or stale.
     func start() async {
-        if manager == nil { guard await install() else { return } }
+        await refresh()
+        if manager?.isEnabled != true { guard await install() else { return } }
         do {
             try manager?.connection.startVPNTunnel()
             self.lastError = nil
+        } catch let error as NEVPNError where error.code == .configurationDisabled || error.code == .configurationStale {
+            guard await install() else { return }
+            do {
+                try manager?.connection.startVPNTunnel()
+                self.lastError = nil
+            } catch {
+                self.lastError = "Start failed: \(error.localizedDescription)"
+            }
         } catch {
             self.lastError = "Start failed: \(error.localizedDescription)"
         }
@@ -84,6 +120,11 @@ final class TunnelController: ObservableObject {
 
     func stop() {
         manager?.connection.stopVPNTunnel()
+    }
+
+    /// Start when off, stop when on.
+    func toggle() async {
+        if isActive { stop() } else { await start() }
     }
 }
 #endif

@@ -24,6 +24,8 @@ Intel. The iOS app is coming soon.
   On the Mac itself, apps are identified by their actual process (Safari,
   Chrome, curl…) with real icons, not guessed from the User-Agent
 - Request/response inspector with syntax-highlighted, collapsible bodies
+- Image previews, and animated previews of Rive (`.riv`) files with artboard
+  and state machine switching
 - HAR export
 - Standalone on-device capture on iOS — no desktop, no jailbreak *(coming soon)*
 
@@ -41,12 +43,25 @@ swift build
 swift run Weaver
 ```
 
-The iOS app is an Xcode project under `apple/apps/ios`. Set your Apple
-developer team before generating it:
+The iOS app is an Xcode project under `apple/apps/ios`, generated with
+[XcodeGen](https://github.com/yonaskolb/XcodeGen). It captures traffic through
+an on-device VPN (a Network Extension packet tunnel), so it has to be signed by
+a team enrolled in the Apple Developer Program. A free Apple ID can't provision
+the Network Extension or App Group capabilities.
+
+Pick a bundle ID you own. The extension and App Group are derived from it:
 
 ```sh
 export DEVELOPMENT_TEAM=YOURTEAMID
+export WEAVER_BUNDLE_ID=com.yourname.weaver
+cd apple/apps/ios
+xcodegen generate
+open Weaver.xcodeproj   # run the Weaver-iOS scheme on a device
 ```
+
+On the device, open Weaver once so it can create its certificate, install and
+trust the certificate (Settings ▸ Certificates in the app walks you through
+it), then tap Start on the Traffic tab and allow the VPN configuration.
 
 ## How it works
 

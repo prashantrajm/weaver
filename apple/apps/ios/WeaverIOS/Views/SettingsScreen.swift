@@ -3,48 +3,43 @@ import SwiftUI
 import WeaverCore
 import InspectorKit
 
-/// Settings is the app's "everything else" hub: a live
-/// readiness banner up top, then Intercept Traffic (setup + proxy switch),
-/// Tools (certificates, bypass list, export), capture options, and honest
-/// About info. No upsell, one license — so there's deliberately no paywall or
+/// Settings is the app's "everything else" hub: a live readiness banner up
+/// top, then Capture (VPN switch + setup guide), Tools (certificates, bypass
+/// list, export), the secondary Wi-Fi proxy, capture options, and honest About
+/// info. No upsell, one license — so there's deliberately no paywall or
 /// "upgrade" surface here.
 struct SettingsScreen: View {
     @EnvironmentObject var store: IOSCaptureStore
+    @EnvironmentObject var tunnel: TunnelController
     @AppStorage(AppearanceMode.storageKey) private var appearance: AppearanceMode = .system
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    ReadinessBanner(trust: store.trustStatus, isRunning: store.isRunning)
+                    ReadinessBanner(trust: store.trustStatus, vpnConnected: tunnel.status == .connected)
                 }
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
 
-                Section("Intercept Traffic") {
+                Section {
+                    Toggle(isOn: vpnOn) {
+                        SettingsRow(icon: "network.badge.shield.half.filled", tint: .green,
+                                    title: "Capture", subtitle: tunnel.statusText)
+                    }
+                    .disabled(tunnel.isTransitioning || store.authority == nil)
                     NavigationLink {
-                        HowToSetupScreen()
+                        SetupGuideScreen()
                     } label: {
-                        SettingsRow(icon: "book.pages.fill", tint: .blue, title: "How to Set Up")
+                        SettingsRow(icon: "book.pages.fill", tint: .blue, title: "Setup Guide")
                     }
-                    Toggle(isOn: proxyRunning) {
-                        SettingsRow(icon: "wifi", tint: .green, title: "Proxy",
-                                    subtitle: store.statusMessage)
+                    if let error = tunnel.lastError {
+                        Text(error).font(.caption).foregroundStyle(.red)
                     }
-                    LabeledContent {
-                        Button {
-                            UIPasteboard.general.string = store.proxyAddress
-                        } label: {
-                            HStack(spacing: 6) {
-                                Text(store.proxyAddress).font(.callout.monospaced())
-                                Image(systemName: "doc.on.doc").font(.caption2)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
-                    } label: {
-                        SettingsRow(icon: "number", tint: .gray, title: "Address")
-                    }
+                } header: {
+                    Text("Capture")
+                } footer: {
+                    Text("Captures this device's traffic through an on-device VPN. Nothing leaves the device; the VPN only routes traffic through Weaver so it can be inspected.")
                 }
 
                 Section("Tools") {
@@ -59,6 +54,12 @@ struct SettingsScreen: View {
                     } label: {
                         SettingsRow(icon: "arrow.triangle.branch", tint: .purple, title: "Bypass List")
                             .badge(store.bypassList.count)
+                    }
+                    NavigationLink {
+                        WiFiProxyScreen()
+                    } label: {
+                        SettingsRow(icon: "wifi", tint: .teal, title: "Wi-Fi Proxy",
+                                    subtitle: store.isRunning ? "On" : "Off")
                     }
                     if let url = store.harExportURL(), !store.flows.isEmpty {
                         ShareLink(item: url) {
@@ -101,11 +102,11 @@ struct SettingsScreen: View {
                     if let version = appVersion {
                         LabeledContent("Version", value: version)
                     }
-                    LabeledContent("Capture backend", value: "In-app proxy")
+                    LabeledContent("Capture backend", value: "On-device VPN")
                 } header: {
                     Text("About")
                 } footer: {
-                    Text("On-device HTTPS inspection — no desktop, no jailbreak. Capture runs through an in-app proxy and only works while Weaver is in the foreground; backgrounding the app stops it. Automatic, backgrounded capture via a VPN network extension is the next step.")
+                    Text("On-device HTTPS inspection — no desktop, no jailbreak. Capture runs in a VPN extension, so it keeps working while Weaver is in the background. IPv4 traffic is captured; apps that pin certificates and QUIC stay encrypted.")
                 }
             }
             .navigationTitle("Settings")
@@ -113,12 +114,14 @@ struct SettingsScreen: View {
         }
     }
 
-    /// `isRunning` is private(set); the switch drives it through `toggleRun()`.
-    private var proxyRunning: Binding<Bool> {
+    /// The capture switch drives the tunnel; its state follows the live VPN
+    /// status rather than the tap, so it can't show "on" for a failed start.
+    private var vpnOn: Binding<Bool> {
         Binding(
-            get: { store.isRunning },
+            get: { tunnel.isActive },
             set: { newValue in
-                if newValue != store.isRunning { store.toggleRun() }
+                guard newValue != tunnel.isActive else { return }
+                Task { await tunnel.toggle() }
             }
         )
     }
@@ -137,11 +140,11 @@ struct SettingsScreen: View {
 }
 
 /// Live readiness state, verified not assumed: CA trust comes from
-/// `TrustEvaluator` (SecTrust) and the proxy state from the store. Green only
-/// when both halves are actually in place.
+/// `TrustEvaluator` (SecTrust) and the VPN state from `TunnelController`.
+/// Green only when both halves are actually in place.
 private struct ReadinessBanner: View {
     let trust: TrustEvaluator.Status
-    let isRunning: Bool
+    let vpnConnected: Bool
 
     var body: some View {
         HStack(spacing: 14) {
@@ -162,7 +165,7 @@ private struct ReadinessBanner: View {
         .glassEffect(.regular.tint(tint.opacity(0.14)), in: .rect(cornerRadius: 22))
     }
 
-    private var ready: Bool { trust == .trusted && isRunning }
+    private var ready: Bool { trust == .trusted && vpnConnected }
 
     private var icon: String {
         if ready { return "checkmark.seal.fill" }
@@ -179,22 +182,22 @@ private struct ReadinessBanner: View {
     private var title: String {
         if ready { return "Ready to intercept" }
         switch trust {
-        case .trusted: return "Proxy stopped"
+        case .trusted: return "Capture is off"
         case .installedNotTrusted: return "Almost there"
         case .unknown: return "Not set up"
         }
     }
     private var subtitle: String {
         if ready {
-            return "CA trusted and proxy running — point this device's Wi-Fi proxy at the address below."
+            return "CA trusted and the VPN is running — HTTPS from apps on this device is decrypted."
         }
         switch trust {
         case .trusted:
-            return "The CA is trusted. Turn the proxy on to start capturing."
+            return "The CA is trusted. Turn on Capture to start."
         case .installedNotTrusted:
             return "The profile is installed but Full Trust is off. Finish setup in Certificates."
         case .unknown:
-            return "Install and trust the CA in Certificates, then turn the proxy on."
+            return "Install and trust the CA in Certificates, then turn on Capture."
         }
     }
 }
@@ -227,17 +230,55 @@ private struct SettingsRow: View {
     }
 }
 
-/// Full Wi-Fi-proxy walkthrough + self-test, pushed from Settings. Reuses the
-/// same `CaptureSetupCard` shown on the Traffic tab's empty state.
-private struct HowToSetupScreen: View {
+/// The secondary capture path, pushed from Settings ▸ Tools: an in-app proxy
+/// the device's Wi-Fi proxy can point at, plus the self-test that sends one
+/// real request through it. Captures only while Weaver is in the foreground.
+private struct WiFiProxyScreen: View {
+    @EnvironmentObject var store: IOSCaptureStore
+
     var body: some View {
-        ScrollView {
-            CaptureSetupCard()
-                .padding(.vertical, 16)
+        Form {
+            Section {
+                Toggle(isOn: proxyRunning) {
+                    SettingsRow(icon: "wifi", tint: .teal, title: "Proxy",
+                                subtitle: store.statusMessage)
+                }
+                LabeledContent {
+                    Button {
+                        UIPasteboard.general.string = store.proxyAddress
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(store.proxyAddress).font(.callout.monospaced())
+                            Image(systemName: "doc.on.doc").font(.caption2)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                } label: {
+                    SettingsRow(icon: "number", tint: .gray, title: "Address")
+                }
+            } footer: {
+                Text("An alternative to the VPN for apps that honor the system proxy. It only captures while Weaver is open in the foreground.")
+            }
+
+            Section {
+                CaptureSetupCard()
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
         }
-        .navigationTitle("How to Set Up")
+        .navigationTitle("Wi-Fi Proxy")
         .navigationBarTitleDisplayMode(.inline)
-        .background(.background)
+    }
+
+    /// `isRunning` is private(set); the switch drives it through `toggleRun()`.
+    private var proxyRunning: Binding<Bool> {
+        Binding(
+            get: { store.isRunning },
+            set: { newValue in
+                if newValue != store.isRunning { store.toggleRun() }
+            }
+        )
     }
 }
 

@@ -27,9 +27,25 @@ APP="$ROOT/build/Weaver.app"
 MACOS="$APP/Contents/MacOS"
 RES="$APP/Contents/Resources"
 
+FRAMEWORKS="$APP/Contents/Frameworks"
+
 rm -rf "$APP"
 mkdir -p "$MACOS" "$RES"
 cp "$BIN_PATH" "$MACOS/Weaver"
+
+# Dynamic frameworks from binary package dependencies (RiveRuntime) sit next
+# to the built executable; bundle them and point the executable's rpath at
+# Contents/Frameworks.
+shopt -s nullglob
+BUNDLED_FRAMEWORKS=("$(dirname "$BIN_PATH")"/*.framework)
+shopt -u nullglob
+if [[ ${#BUNDLED_FRAMEWORKS[@]} -gt 0 ]]; then
+    mkdir -p "$FRAMEWORKS"
+    for fw in "${BUNDLED_FRAMEWORKS[@]}"; do
+        ditto "$fw" "$FRAMEWORKS/$(basename "$fw")"
+    done
+    install_name_tool -add_rpath "@executable_path/../Frameworks" "$MACOS/Weaver"
+fi
 cp "$ROOT/apps/macos/Resources/Info.plist" "$APP/Contents/Info.plist"
 
 # App icon is optional; scripts/make-icons.sh generates it from the master
@@ -43,6 +59,10 @@ else
 fi
 
 if [[ "${WEAVER_SKIP_SIGN:-0}" != "1" ]]; then
+    # Inside out: nested frameworks first, then the app.
+    for fw in "$FRAMEWORKS"/*.framework; do
+        [[ -e "$fw" ]] && codesign --force --sign - "$fw" >/dev/null 2>&1 || true
+    done
     codesign --force --sign - "$APP" >/dev/null 2>&1 || true
 fi
 

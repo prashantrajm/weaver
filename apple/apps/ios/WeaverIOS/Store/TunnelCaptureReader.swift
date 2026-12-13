@@ -3,11 +3,10 @@ import Foundation
 import Combine
 import WeaverCore
 
-/// App-side view of the connections the tunnel extension captures. The
-/// extension is the writer; this polls the shared App Group file and publishes
-/// the records for the UI. Connection-level for iteration 1 (the mirror of the
-/// extension's `TunnelCaptureRecord`); it fills out into full HTTP flows once
-/// MITM decryption lands.
+/// App-side view of what the tunnel extension captures. The extension is the
+/// writer; this polls the shared App Group files and publishes connection
+/// records (mirror of the extension's `TunnelCaptureRecord`) and decrypted
+/// HTTP flows for the UI.
 struct TunnelCaptureRecord: Codable, Identifiable, Equatable {
     var id: UUID
     var startedAt: Date
@@ -35,11 +34,8 @@ final class TunnelCaptureReader: ObservableObject {
     /// Decrypted HTTP(S) flows captured by the tunnel's MITM proxy.
     @Published private(set) var flowRecords: [SharedFlowRecord] = []
 
-    private let appGroupID = "group.com.weaver.ios"
     private var timer: Timer?
-    private var container: URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID)
-    }
+    private var container: URL? { AppGroup.containerURL }
     private var capturesURL: URL? { container?.appendingPathComponent("captures.json") }
     private var flowsURL: URL? { container?.appendingPathComponent("flows.json") }
 
@@ -69,7 +65,11 @@ final class TunnelCaptureReader: ObservableObject {
         }
     }
 
+    /// Clear the capture in both processes: the extension empties its
+    /// in-memory stores (otherwise its next write would restore the old
+    /// records), and the shared files are removed now.
     func clear() {
+        SharedCaptureSettings.post(SharedCaptureSettings.clearNotification)
         if let url = capturesURL { try? FileManager.default.removeItem(at: url) }
         if let url = flowsURL { try? FileManager.default.removeItem(at: url) }
         records = []
