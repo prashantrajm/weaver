@@ -100,3 +100,23 @@ extension Flow {
             : (clientDescription.split(separator: "/").first.map(String.init) ?? clientDescription)
     }
 }
+
+extension FlowPresentation {
+    /// The message head as it appears on the wire: request line or status
+    /// line, then one `Name: value` per header. For the "View Raw" headers.
+    public static func rawHead(_ flow: Flow, response: Bool) -> String {
+        var lines: [String] = []
+        if response {
+            if let code = flow.statusCode { lines.append("\(flow.httpVersion) \(code)") }
+            lines += flow.responseHeaders.map { "\($0.name): \($0.value)" }
+        } else {
+            let components = URLComponents(url: flow.url, resolvingAgainstBaseURL: false)
+            var target = components?.percentEncodedPath ?? flow.path
+            if target.isEmpty { target = "/" }
+            if let query = components?.percentEncodedQuery { target += "?" + query }
+            lines.append("\(flow.method) \(target) \(flow.httpVersion)")
+            lines += flow.requestHeaders.map { "\($0.name): \($0.value)" }
+        }
+        return lines.joined(separator: "\n")
+    }
+}
