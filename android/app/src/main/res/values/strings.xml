@@ -6,13 +6,9 @@
     <string name="vpn_description">Android allows one active VPN per profile. Starting a local VPN can disconnect your existing VPN.</string>
     <string name="vpn_settings">Review VPN settings</string>
     <string name="vpn_unavailable">Open Settings and search for VPN.</string>
-    <string name="back">Back to traffic</string>
-    <string name="setup">Setup</string>
     <string name="traffic">Traffic</string>
     <string name="clear_filters">Reset filters</string>
     <string name="no_results">No matching connections</string>
-    <string name="by_app">By app</string>
-    <string name="by_domain">By domain</string>
     <string name="all">All</string>
     <string name="passthrough">Passthrough</string>
     <string name="failed">Failed</string>
@@ -31,7 +27,6 @@
     <string name="protocol">Protocol</string>
     <string name="duration">Duration</string>
     <string name="elapsed_ms">%1$,d ms</string>
-    <string name="bytes">%1$,d B</string>
     <string name="sent">Sent</string>
     <string name="received">Received</string>
     <string name="unavailable">Unavailable</string>
@@ -47,7 +42,6 @@
     <string name="vpn_notice">Local VPN active · Connection metadata only</string>
     <string name="search">Search apps, hosts, URLs or headers</string>
     <string name="idle">Capture off</string>
-    <string name="preview">Metadata capture saves connections on this device. Optional HTTPS inspection can also save request and response contents. Most apps trust only system certificates and stay encrypted.</string>
     <string name="start">Start</string>
     <string name="capture_info">Follow the guide for your first HTTPS request, or tap Start for your current capture settings.</string>
     <string name="waiting">Waiting for connections</string>
@@ -66,7 +60,6 @@
     <string name="consent_body">Weaver uses Android’s VPN to show which apps connect to the internet. This can replace another VPN and continues in the background until you stop it.\n\nWeaver saves app identifiers, IP addresses, domain hints from visible DNS replies, ports, timing and byte counts on this device. These records can reveal services you use. You can clear them after stopping.\n\nWeaver forwards traffic to its original destinations. It does not decrypt HTTPS, store message contents or upload connection records.</string>
     <string name="consent_body_decrypt">Weaver uses Android’s VPN to show which apps connect to the internet. This can replace another VPN and continues in the background until you stop it.\n\nWeaver saves app identifiers, IP addresses, domain names, ports, timing and byte counts on this device. HTTPS decryption is on: for apps that trust Weaver’s certificate, Weaver also saves request and response headers and up to 1 MiB of each body. These can include personal data and credentials.\n\nWeaver forwards traffic to its original destinations and does not upload records. You can clear them after stopping.</string>
     <string name="agree">Agree and continue</string>
-    <string name="dns_match">DNS hint · %1$s</string>
     <string name="dns_hint">A recent DNS answer linked this name to the IP. The connection may use another name.</string>
     <string name="uid">Android UID</string>
     <string name="quick_settings">Quick Settings</string>
@@ -146,7 +139,6 @@ Weaver checks each server’s certificate against Android’s system certificate
     <string name="trust_pipeline_failed">The check could not finish. Check the network connection and try again.</string>
     <string name="trust_not_ready">Create a current certificate first.</string>
     <string name="cert_limit">This check cannot tell whether an app trusts the certificate.</string>
-    <string name="requests">Requests (%1$d)</string>
     <string name="awaiting_response">Waiting…</string>
     <string name="request_headers">Request headers</string>
     <string name="response_headers">Response headers</string>

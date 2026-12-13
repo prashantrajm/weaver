@@ -3,6 +3,9 @@ package com.weaver.android
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
@@ -42,14 +45,33 @@ class WeaverInspectorTest {
 
     private fun text(id: Int) = compose.activity.getString(id)
 
+    /** Selects a bottom navigation tab by its label. */
+    private fun tab(label: String) {
+        compose.onNode(hasText(label) and isSelectable()).performClick()
+        compose.waitForIdle()
+    }
+
     private fun openSetupAndAwait(id: Int) {
-        compose.onNodeWithText("Setup").performClick()
+        tab("HTTPS")
         awaitText(text(id))
         compose.onNodeWithText(text(id)).performScrollTo().assertIsDisplayed()
     }
 
-    private fun awaitText(text: String) {
-        compose.waitUntil(5000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+    private fun back() = compose.onNodeWithContentDescription("Back").performClick()
+
+    /** Opens the clickable row showing [text], skipping titles with the same text. */
+    private fun openRow(text: String) = compose.onNode(hasText(text) and hasClickAction()).performClick()
+
+    /** Opens a domain from the Traffic home. */
+    private fun openDomain(host: String) {
+        compose.onNodeWithText("Domains").performClick()
+        awaitText(host)
+        compose.onNodeWithText(host).performClick()
+        awaitText("All")
+    }
+
+    private fun awaitText(text: String, substring: Boolean = false) {
+        compose.waitUntil(5000) { compose.onAllNodesWithText(text, substring).fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun seedHistory() {
@@ -88,13 +110,12 @@ class WeaverInspectorTest {
         compose.onNodeWithText("Capture off").assertIsDisplayed()
     }
 
-    @Test fun guideIsOptionalAndCanBeReopenedFromSettings() {
+    @Test fun guideIsOptionalAndCanBeReopenedFromHttps() {
         awaitText("Set up your first capture")
         compose.onNodeWithText("Set up your first capture").performClick()
         compose.onNodeWithText("Allow a local VPN").assertIsDisplayed()
         compose.onNodeWithText("Close guide").performClick()
-        compose.onNodeWithText("More").performClick()
-        compose.onNodeWithText("Settings").performClick()
+        tab("HTTPS")
         compose.onNodeWithText("Run setup guide").performScrollTo().performClick()
         compose.onNodeWithText("Review VPN permission").performScrollTo().assertIsDisplayed()
         org.junit.Assert.assertFalse(container.decryption.enabled.value)
@@ -102,8 +123,7 @@ class WeaverInspectorTest {
     }
 
     @Test fun settingsApplyRetentionOnlyAfterConfirmationAndPersistTheme() {
-        compose.onNodeWithText("More").performClick()
-        compose.onNodeWithText("Settings").performClick()
+        tab("Settings")
         compose.onNodeWithText("Dark").performClick()
         org.junit.Assert.assertEquals(Appearance.Dark, InspectorSettings(compose.activity).state.value.appearance)
         compose.onNodeWithText("1 day").performScrollTo().performClick()
@@ -120,8 +140,7 @@ class WeaverInspectorTest {
         val policy = container.passthrough
         policy.learn(10101, "api.example")
         policy.learn(10102, "unrelated.example")
-        compose.onNodeWithText("More").performClick()
-        compose.onNodeWithText("Apps").performClick()
+        tab("Rules")
         awaitText("example.reader")
         compose.onNodeWithContentDescription("Include example.reader").assertIsOn().performClick()
         compose.onNodeWithContentDescription("Include example.reader").assertIsOff()
@@ -129,7 +148,7 @@ class WeaverInspectorTest {
         compose.onAllNodesWithText("Reset learned passthrough")[0].performClick()
         compose.waitUntil(5000) { policy.learned.value.size == 1 }
         org.junit.Assert.assertEquals(10102, policy.learned.value.single().uid)
-        compose.onNodeWithText("Back").performClick()
+        tab("Traffic")
         compose.onNodeWithText("Start").assertIsDisplayed()
     }
 
@@ -156,8 +175,9 @@ class WeaverInspectorTest {
 
     @Test fun clearHistoryRequiresConfirmation() {
         seedHistory()
-        compose.onNode(hasSetTextAction()).performTextInput("missing")
-        compose.onNodeWithText("Clear history").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Clear history").performClick()
+        compose.onNodeWithText(text(R.string.clear_title)).assertIsDisplayed()
         compose.onNodeWithText("Clear").performClick()
         awaitText("No saved connections")
         compose.onNodeWithText("No saved connections").assertIsDisplayed()
@@ -166,24 +186,25 @@ class WeaverInspectorTest {
     @Test fun setupKeepsSearchAndMakesCaptureStatusExplicit() {
         seedHistory()
         compose.onNode(hasSetTextAction()).performTextInput("reader")
-        compose.onNodeWithText("Setup").performClick()
-        compose.onNodeWithText("Review VPN settings").assertIsDisplayed()
-        compose.onNodeWithText("Back to traffic").performClick()
+        tab("HTTPS")
+        compose.onNodeWithText("Review VPN settings").performScrollTo().assertIsDisplayed()
+        tab("Traffic")
         compose.onNodeWithText("reader").assertIsDisplayed()
         compose.onNodeWithText("example.reader").assertIsDisplayed()
+        compose.onNodeWithText("example.weather").assertDoesNotExist()
     }
 
     @Test fun setupRechecksLocalCertificateWithoutCreatingOrReplacingIt() {
         val file = compose.activity.noBackupFilesDir.resolve("public.der")
         val missing = compose.activity.getString(R.string.cert_missing)
-        compose.onNodeWithText("Setup").performClick()
+        tab("HTTPS")
         awaitText(missing)
         compose.onNodeWithText(missing).performScrollTo().assertIsDisplayed()
         org.junit.Assert.assertFalse(file.exists())
-        compose.onNodeWithText("Back to traffic").performScrollTo().performClick()
+        tab("Traffic")
         file.writeText("damaged")
         try {
-            compose.onNodeWithText("Setup").performClick()
+            tab("HTTPS")
             val malformed = compose.activity.getString(R.string.cert_malformed)
             awaitText(malformed)
             compose.onNodeWithText(malformed).performScrollTo().assertIsDisplayed()
@@ -209,7 +230,7 @@ class WeaverInspectorTest {
 
         // Revisiting Setup reuses the pair.
         val bytes = file.readBytes()
-        compose.onNodeWithText("Back to traffic").performScrollTo().performClick()
+        tab("Traffic")
         openSetupAndAwait(R.string.cert_current)
         compose.onNodeWithText(text(R.string.cert_create)).assertDoesNotExist()
         org.junit.Assert.assertArrayEquals(bytes, file.readBytes())
@@ -272,7 +293,7 @@ class WeaverInspectorTest {
         compose.onNodeWithText(text(R.string.decrypt_next_start)).performScrollTo().assertIsDisplayed()
 
         // The capture disclosure now describes content inspection.
-        compose.onNodeWithText("Back to traffic").performScrollTo().performClick()
+        tab("Traffic")
         compose.onNodeWithText("Start").performClick()
         compose.onNodeWithText(text(R.string.consent_body_decrypt)).assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
@@ -296,22 +317,33 @@ class WeaverInspectorTest {
             container.store.bodies.append(LIVE_SESSION, 77, false, "{\"q\":\"one\"}".toByteArray())
             container.store.bodies.append(LIVE_SESSION, 77, true, "{\"ok\":1}".toByteArray())
         }
-        compose.onNodeWithText("news.example").performClick()
-        val title = compose.activity.getString(R.string.requests, 1)
-        awaitText(title)
-        compose.onNodeWithText(title).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("POST 201 · /v1/items?page=2").performScrollTo().performClick()
+        openDomain("news.example")
+        awaitText("/v1/items?page=2")
+        compose.onNodeWithText("201").assertIsDisplayed()
+        compose.onNodeWithText("/v1/items?page=2").performClick()
+        awaitText("Overview")
+        compose.onNodeWithText("https://news.example/v1/items?page=2").assertIsDisplayed()
+        compose.onNodeWithText("Request").performClick()
+        awaitText("{\"q\":\"one\"}")
+        compose.onNodeWithText("Content-Type").assertIsDisplayed()
+        compose.onNodeWithText("Response").performClick()
         awaitText("{\"ok\":1}")
-        compose.onNodeWithText("{\"q\":\"one\"}").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Server: test").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Back to traffic").performScrollTo().performClick()
+        compose.onNodeWithText("Server").assertIsDisplayed()
+        compose.onNodeWithText("test").assertIsDisplayed()
+
+        // Back returns to the domain, then to the list; another domain shows only its own rows.
+        back()
+        awaitText("All")
+        back()
         compose.onNodeWithText("forecast.example").performClick()
-        compose.onNodeWithText(title).assertDoesNotExist()
+        awaitText("All")
+        compose.onNodeWithText("/v1/items?page=2").assertDoesNotExist()
     }
 
     @Test fun passthroughRulesCanBeAddedRemovedAndLearnedPairsForgotten() {
         container.passthrough.learn(10123, "pinned.example")
-        openSetupAndAwait(R.string.passthrough_title)
+        tab("Rules")
+        awaitText(text(R.string.passthrough_title))
         compose.onNodeWithText(compose.activity.getString(R.string.rule_app, "com.android.vending")).performScrollTo().assertIsDisplayed()
         val input = compose.onNode(hasSetTextAction() and androidx.compose.ui.test.hasText(text(R.string.passthrough_input)))
         input.performScrollTo().performTextInput("not a host")
@@ -369,9 +401,11 @@ class WeaverInspectorTest {
             container.store.bodies.appendMessage(LIVE_SESSION, 88, com.weaver.data.SocketMessage(true, 1, "subscribe".toByteArray(), 9))
             container.store.bodies.appendMessage(LIVE_SESSION, 88, com.weaver.data.SocketMessage(false, 2, byteArrayOf(1), 4096))
         }
-        compose.onNodeWithText("news.example").performClick()
-        awaitText(compose.activity.getString(R.string.requests, 1))
-        compose.onNodeWithText("GET 101 · /live").performScrollTo().performClick()
+        openDomain("news.example")
+        awaitText("/live")
+        compose.onNodeWithText("/live").performClick()
+        awaitText("Messages")
+        compose.onNodeWithText("Messages").performClick()
         awaitText("→ subscribe")
         compose.onNodeWithText(compose.activity.getString(R.string.messages, 2)).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("← " + compose.activity.getString(R.string.binary_body, 4096)).performScrollTo().assertIsDisplayed()
@@ -380,36 +414,58 @@ class WeaverInspectorTest {
     @Test fun failureExplanationIsScopedToTheSelectedConnection() {
         seedHistory()
         val explanation = compose.activity.getString(R.string.failure_no_transfer)
-        compose.onNodeWithText("forecast.example").performClick()
+        openDomain("forecast.example")
+        openRow("forecast.example")
+        awaitText(explanation)
         compose.onNodeWithText(explanation).assertIsDisplayed()
         compose.onNodeWithText("Possible certificate pinning").assertDoesNotExist()
-        compose.onNodeWithText("Back to traffic").performClick()
+        back()
+        back()
         compose.onNode(hasSetTextAction()).performTextInput("news")
         compose.onNodeWithText("news.example").performClick()
+        awaitText("All")
+        openRow("news.example")
+        awaitText("198.51.100.10:443")
         compose.onNodeWithText(explanation).assertDoesNotExist()
-        compose.onNodeWithText("198.51.100.10:443").assertIsDisplayed()
     }
 
     @Config(sdk = [35], qualifiers = "en-rUS-w1250dp-h900dp")
     @Test fun expandedLayoutKeepsListBesideDetails() {
         seedHistory()
+        compose.onNodeWithText("Domains").performClick()
         compose.onNodeWithText("forecast.example").performClick()
-        compose.onNodeWithText("[2001:db8::10]:443").assertIsDisplayed()
+        awaitText("All")
         compose.onNodeWithText("news.example").assertIsDisplayed().performClick()
-        compose.onNodeWithText("198.51.100.10:443").assertIsDisplayed()
+        awaitText("↑824 B", substring = true)
+        compose.onNodeWithText("images.example").assertIsDisplayed()
     }
 
     @Test fun inspectSampleAndReturnToSearch() {
         seedHistory()
-        compose.onNodeWithText("By domain").performClick()
+        compose.onNodeWithText("Domains").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("forecast")
-        compose.onNodeWithText("example.weather").performClick()
-        compose.onNodeWithText("[2001:db8::10]:443").assertIsDisplayed()
-        compose.onNodeWithText("Back to traffic").performClick()
+        compose.onNodeWithText("forecast.example").performClick()
+        awaitText("All")
+        openRow("forecast.example")
+        awaitText("[2001:db8::10]:443")
+        back()
+        back()
         compose.onNodeWithText("forecast").assertIsDisplayed()
-        compose.onNodeWithText("By domain").assertIsSelected()
+        compose.onNodeWithText("Domains").assertIsSelected()
         compose.onNode(hasSetTextAction()).performTextInput("missing")
         compose.onNodeWithText("Reset filters").performClick()
         compose.onNodeWithText("images.example").assertIsDisplayed()
+    }
+
+    @Test fun pinnedAppsStayOnTop() {
+        seedHistory()
+        compose.onNodeWithText("Unknown app").assertIsDisplayed()
+        compose.onNodeWithText("example.reader").performClick()
+        compose.onNodeWithContentDescription("Pin to top").performClick()
+        compose.waitUntil(5000) { container.settings.pins.value.isNotEmpty() }
+        back()
+        compose.onNodeWithContentDescription("Pinned").assertIsDisplayed()
+        org.junit.Assert.assertEquals(setOf(com.weaver.traffic.SourceKey.app(10101)), container.settings.pins.value)
+        container.settings.pin(com.weaver.traffic.SourceKey.app(10101), false)
     }
 }
