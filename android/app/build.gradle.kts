@@ -26,7 +26,7 @@ android {
 }
 
 val vpnAar = layout.buildDirectory.file("generated/vpn/weaver.aar")
-val buildVpn by tasks.registering(Exec::class) {
+val buildVpn = tasks.register<Exec>("buildVpn") {
     val source = rootProject.layout.projectDirectory.dir("engine/tun")
     inputs.dir(source)
     outputs.file(vpnAar)
