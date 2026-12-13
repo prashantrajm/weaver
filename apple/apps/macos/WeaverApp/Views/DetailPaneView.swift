@@ -93,16 +93,19 @@ private struct MessagePane: View {
             .map { ($0.name, $0.value ?? "") } ?? []
     }
 
-    // Tree appears for JSON bodies; Preview only for a previewable image.
+    // Tree appears for JSON bodies; Preview for an image or a Rive file.
     private var tabs: [Tab] {
         var t: [Tab] = [.header, .query, .body]
         if BodyRenderer.looksLikeJSON(bodyData, contentType: contentType) { t.append(.tree) }
         t.append(.raw)
-        if BodyRenderer.isImage(contentType), let d = bodyData, !d.isEmpty { t.append(.preview) }
+        if isRive || (BodyRenderer.isImage(contentType) && !(bodyData?.isEmpty ?? true)) { t.append(.preview) }
         return t
     }
 
     private var activeTab: Tab { tabs.contains(tab) ? tab : .header }
+
+    /// Cheap: checks the `RIVE` fingerprint, inflating a few bytes if gzipped.
+    private var isRive: Bool { RiveDetector.isRive(bodyData) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -140,7 +143,11 @@ private struct MessagePane: View {
         case .raw:
             BodyView(data: bodyData, contentType: contentType, raw: true)
         case .preview:
-            ImagePreviewView(data: bodyData)
+            if isRive {
+                RivePreviewPane(data: bodyData)
+            } else {
+                ImagePreviewView(data: bodyData)
+            }
         }
     }
 
