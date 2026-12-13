@@ -4,8 +4,8 @@ import android.content.Context
 import androidx.core.content.edit
 import bridge.CASigner
 import bridge.Engine
-import com.weaver.data.CaPlan
-import com.weaver.data.CaResult
+import com.weaver.data.CertificatePresence
+import com.weaver.data.certificatePresence
 import com.weaver.data.CertificateAuthority
 import com.weaver.data.RuleStorage
 import java.security.KeyStore
@@ -69,10 +69,12 @@ internal fun enableInterception(
     enabled: Boolean,
     authority: CertificateAuthority,
     roots: () -> ByteArray = ::systemRootsPem,
+    installed: (X509Certificate) -> Boolean,
     install: (ca: ByteArray, signer: CASigner, roots: ByteArray) -> Unit,
 ): Boolean {
-    if (!enabled || authority.inspect() != CaPlan.Reuse) return false
-    val ready = authority.ensure() as? CaResult.Ready ?: return false
+    if (!enabled) return false
+    val ready = authority.current() ?: return false
+    if (!installed(ready.certificate)) return false
     return try {
         install(ready.certificate.encoded, KeystoreSigner(ready.privateKey), roots())
         true
@@ -82,4 +84,9 @@ internal fun enableInterception(
 }
 
 internal fun Engine.enableInterception(enabled: Boolean, authority: CertificateAuthority) =
-    enableInterception(enabled, authority) { ca, signer, roots -> setInterception(ca, signer, roots) }
+    enableInterception(enabled, authority, installed = {
+        when (certificatePresence(it)) {
+            CertificatePresence.USER_STORE, CertificatePresence.SYSTEM_STORE, CertificatePresence.UNKNOWN_STORE -> true
+            else -> false
+        }
+    }) { ca, signer, roots -> setInterception(ca, signer, roots) }

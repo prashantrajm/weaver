@@ -21,7 +21,7 @@ class DecryptionTest {
     private val authority by lazy { CertificateAuthority(folder.root.resolve("public.der"), keys, "Test") }
     private val installs = mutableListOf<ByteArray>()
     private fun enable(enabled: Boolean, roots: () -> ByteArray = { "roots".toByteArray() }) =
-        enableInterception(enabled, authority, roots) { ca, signer, _ ->
+        enableInterception(enabled, authority, roots, installed = { true }) { ca, signer, _ ->
             installs += ca
             assertTrue(signer.sign("probe".toByteArray())!!.isNotEmpty())
         }
@@ -45,9 +45,17 @@ class DecryptionTest {
         assertTrue(installs.isEmpty())
     }
 
+    @Test fun removedOrUnavailableInstalledCertificateKeepsMetadataOnly() {
+        authority.ensure()
+        var attempted = false
+        assertFalse(enableInterception(true, authority, installed = { false }) { _, _, _ -> attempted = true })
+        assertFalse(attempted)
+        assertEquals(1, keys.created)
+    }
+
     @Test fun installFailureLeavesCaptureMetadataOnly() {
         authority.ensure()
-        assertFalse(enableInterception(true, authority, { ByteArray(0) }) { _, _, _ -> error("bad roots") })
+        assertFalse(enableInterception(true, authority, { ByteArray(0) }, installed = { true }) { _, _, _ -> error("bad roots") })
         assertFalse(enable(true) { error("store unavailable") })
     }
 

@@ -189,6 +189,7 @@ class MainActivity : ComponentActivity() {
                 }
                 val state by inspector.state.collectAsStateWithLifecycle()
                 val phase by capture.phase.collectAsStateWithLifecycle()
+                val inspecting by capture.decrypting.collectAsStateWithLifecycle()
                 val managed by capture.alwaysOn.collectAsStateWithLifecycle()
                 val dropped by capture.dropped.collectAsStateWithLifecycle()
                 val decrypt by (application as WeaverApplication).container.decryption.enabled.collectAsStateWithLifecycle()
@@ -215,7 +216,7 @@ class MainActivity : ComponentActivity() {
                         inspector::clear, inspector::observe, phase, dropped,
                         ::requestCapture, { if (managed) openVpnSettings() else command(CaptureVpnService.STOP) },
                         review, { wizard = false; setup = false; showApps = false; settings = false; review = false },
-                        managed = managed, onWizard = { wizard = true }, onApps = { showApps = true }, onSettings = { settings = true },
+                        inspecting = inspecting, managed = managed, onWizard = { wizard = true }, onApps = { showApps = true }, onSettings = { settings = true },
                         decrypt = decrypt, loadBody = inspector::body, loadMessages = inspector::messages,
                     ) { setup = true }
                 }

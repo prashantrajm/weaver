@@ -56,6 +56,7 @@ internal fun InspectorScreen(
     decrypt: Boolean = false,
     loadBody: suspend (Long, Boolean) -> ByteArray? = { _, _ -> null },
     loadMessages: suspend (Long) -> List<SocketMessage> = { emptyList() },
+    inspecting: Boolean = false,
     managed: Boolean = false,
     onWizard: () -> Unit = {},
     onApps: () -> Unit = {},
@@ -132,6 +133,10 @@ internal fun InspectorScreen(
                     enabled = phase != Phase.STOPPING,
                     onClick = { if (active) stop() else disclosure = true },
                 ) { Text(if (active && managed) "VPN settings" else stringResource(if (active) R.string.stop else R.string.start)) }
+            }
+            if (phase == Phase.RUNNING && decrypt && !inspecting) {
+                Text("Metadata only. Stop capture and check the certificate in Setup.",
+                    Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
             }
             if (phase == Phase.RUNNING) state.firstFlow?.let {
                 Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
@@ -228,7 +233,7 @@ internal fun InspectorScreen(
                                         Text(row.summary ?: row.protocol, maxLines = 2)
                                         if (row.dnsHint) Text(stringResource(R.string.dns_match, row.remote))
                                     },
-                                    trailingContent = { Text(row.label.title()) },
+                                    trailingContent = { Text(row.label.title(), Modifier.widthIn(max = 128.dp), maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                                     modifier = Modifier.clickable { select(row) },
                                 )
                                 HorizontalDivider()

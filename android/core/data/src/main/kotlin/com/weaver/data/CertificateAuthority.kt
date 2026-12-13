@@ -94,6 +94,13 @@ class CertificateAuthority(
     @Synchronized
     fun inspect(): CaPlan = inspect(clock()).first
 
+    /** Take a read-only snapshot for capture or trust checks. Never repair a changed pair. */
+    @Synchronized
+    fun current(): CaResult.Ready? {
+        val (plan, existing) = inspect(clock())
+        return existing?.let { (pair, certificate) -> CaResult.Ready(certificate, pair.private, plan) }
+    }
+
     /** Blocking. Creates or replaces the CA when [inspect] says so. */
     @Synchronized
     fun ensure(): CaResult {

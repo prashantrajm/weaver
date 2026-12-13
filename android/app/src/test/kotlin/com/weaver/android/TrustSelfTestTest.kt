@@ -66,6 +66,16 @@ class TrustSelfTestTest {
         assertEquals(TrustCheck.PIPELINE_FAILED, check(trust, { _, _, _, _, _ -> pem(stranger.encoded) }))
     }
 
+    @Test fun lostCertificateDuringCheckCannotReportVerifiedOrRecreateIt() {
+        authority.ensure()
+        val file = folder.root.resolve("public.der")
+        assertEquals(TrustCheck.NOT_READY, check({ chain, _ ->
+            assertTrue(file.delete())
+            chain
+        }))
+        assertTrue(!file.exists())
+    }
+
     @Test fun ipv6AddressesAreBracketed() {
         authority.ensure()
         check({ chain, _ -> chain }, ip = InetAddress.getByName("2001:db8::1"))

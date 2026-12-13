@@ -2,8 +2,6 @@ package com.weaver.android
 
 import android.net.http.X509TrustManagerExtensions
 import bridge.CASigner
-import com.weaver.data.CaPlan
-import com.weaver.data.CaResult
 import com.weaver.data.CertificateAuthority
 import java.net.Inet6Address
 import java.net.InetAddress
@@ -53,8 +51,7 @@ internal suspend fun runTrustSelfTest(
     resolve: (String) -> InetAddress = InetAddress::getByName,
     roots: () -> ByteArray = ::systemRootsPem,
 ): TrustCheck = withContext(Dispatchers.IO) {
-    if (authority.inspect() != CaPlan.Reuse) return@withContext TrustCheck.NOT_READY
-    val ready = authority.ensure() as? CaResult.Ready ?: return@withContext TrustCheck.NOT_READY
+    val ready = authority.current() ?: return@withContext TrustCheck.NOT_READY
     val ca = ready.certificate
     val chain = try {
         val ip = resolve(host)
@@ -70,11 +67,17 @@ internal suspend fun runTrustSelfTest(
     if (!issuedByWeaver) return@withContext TrustCheck.PIPELINE_FAILED
     try {
         val path = trust.trusted(chain, host)
-        if (path.lastOrNull()?.encoded?.contentEquals(ca.encoded) == true) TrustCheck.VERIFIED else TrustCheck.OTHER_ANCHOR
+        when {
+            authority.current()?.certificate != ca -> TrustCheck.NOT_READY
+            path.lastOrNull()?.encoded?.contentEquals(ca.encoded) == true -> TrustCheck.VERIFIED
+            else -> TrustCheck.OTHER_ANCHOR
+        }
     } catch (_: CertificateException) {
         TrustCheck.NOT_TRUSTED
     } catch (_: IllegalArgumentException) {
         TrustCheck.NOT_TRUSTED
+    } catch (_: RuntimeException) {
+        TrustCheck.PIPELINE_FAILED
     }
 }
 
