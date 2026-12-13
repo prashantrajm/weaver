@@ -1,0 +1,44 @@
+package com.weaver.android
+
+import android.net.ConnectivityManager
+import com.weaver.data.ConnectionStore
+import com.weaver.data.record
+import com.weaver.model.ConnectionLabel
+import com.weaver.model.Transport
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class MetadataListenerTest {
+    @Test fun independentConnectionsUpdateAndFinalize() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        ConnectionStore.open(app).use { store ->
+            store.record(LIVE_SESSION) { writer ->
+                val listener = MetadataListener(writer, app.getSystemService(ConnectivityManager::class.java), { it == 7 }) {}
+                assertTrue(listener.protect(7))
+                listener.opened(1, 6, "192.0.2.1", 51000, "192.0.2.5", 443)
+                listener.opened(2, 17, "2001:db8::1", 51001, "2001:db8::2", 53)
+                listener.progress(1, 100, 200, false, false)
+                listener.progress(2, 0, 0, true, true)
+                listener.progress(1, 150, 260, true, false)
+                listener.progress(1, 0, 0, true, false)
+            }
+            val rows = store.observe(LIVE_SESSION).first()
+            assertEquals(2, rows.size)
+            val tcp = rows.single { it.transport == Transport.TCP }
+            assertEquals(150L, tcp.bytesSent)
+            assertEquals(260L, tcp.bytesReceived)
+            assertEquals(ConnectionLabel.PASSTHROUGH, tcp.label)
+            assertEquals(ConnectionLabel.FAILED, rows.single { it.transport == Transport.UDP }.label)
+            assertTrue(rows.all { it.durationMillis != null })
+        }
+    }
+}

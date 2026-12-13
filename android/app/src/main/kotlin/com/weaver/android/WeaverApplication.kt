@@ -22,7 +22,9 @@ internal interface InspectorSession {
 }
 
 internal class AppContainer(application: Application) {
-    private val store by lazy { ConnectionStore.open(application) }
+    val store by lazy { ConnectionStore.open(application) }
+
+    val capture = CaptureStatus()
 
     // Keep demo records separate from every user session, including when clearing.
     val demo = object : InspectorSession {

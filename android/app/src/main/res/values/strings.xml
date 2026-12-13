@@ -42,4 +42,10 @@
     <string name="clear_samples">Clear samples</string>
     <string name="storage_error">Could not access saved connections.</string>
     <string name="retry">Retry</string>
+    <string name="channel">Local VPN</string>
+    <string name="starting">Starting capture…</string>
+    <string name="stopping">Stopping capture…</string>
+    <string name="capturing">Capturing connections</string>
+    <string name="stop">Stop</string>
+    <string name="vpn_notice">Local VPN active · Connection metadata only</string>
 </resources>

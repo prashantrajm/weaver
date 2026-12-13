@@ -1,0 +1,207 @@
+package com.weaver.android
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.VpnService
+import android.os.Build
+import android.os.SystemClock
+import bridge.Engine
+import bridge.Listener
+import com.weaver.data.CaptureWriter
+import com.weaver.data.record
+import com.weaver.model.Connection
+import com.weaver.model.ConnectionLabel
+import com.weaver.model.Endpoint
+import com.weaver.model.Owner
+import com.weaver.model.Transport
+import java.net.InetSocketAddress
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+
+internal enum class Phase { IDLE, STARTING, RUNNING, STOPPING, REVOKED, DENIED, ERROR }
+
+internal class CaptureStatus {
+    val phase = MutableStateFlow(Phase.IDLE)
+    val dropped = MutableStateFlow(0L)
+}
+
+internal const val LIVE_SESSION = "device"
+
+class CaptureVpnService : VpnService() {
+    companion object {
+        const val START = "com.weaver.android.START"
+        const val STOP = "com.weaver.android.STOP"
+        private const val CHANNEL = "live-capture"
+        private const val NOTIFICATION = 7
+    }
+
+    private val container by lazy { (application as WeaverApplication).container }
+    private val status get() = container.capture
+    private val stopping = AtomicBoolean()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    @Volatile private var engine: Engine? = null
+    private var job: Job? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action != START) {
+            requestStop(false)
+            if (job == null) stopSelf()
+            return START_NOT_STICKY
+        }
+        if (job != null) return START_NOT_STICKY
+        try {
+            if (prepare(this) != null) {
+                status.phase.value = Phase.DENIED
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            foreground()
+        } catch (_: RuntimeException) {
+            status.phase.value = Phase.ERROR
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        status.phase.value = Phase.STARTING
+        status.dropped.value = 0
+        job = scope.launch {
+            try {
+                withContext(Dispatchers.IO) { capture() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (!stopping.get()) status.phase.value = Phase.ERROR
+            } catch (_: LinkageError) {
+                status.phase.value = Phase.ERROR
+            } finally {
+                if (status.phase.value !in setOf(Phase.ERROR, Phase.REVOKED)) status.phase.value = Phase.IDLE
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    private suspend fun capture() {
+        container.store.record(LIVE_SESSION) { writer ->
+            coroutineScope {
+                val listener = MetadataListener(
+                    writer, getSystemService(ConnectivityManager::class.java), { protect(it) },
+                ) { status.phase.compareAndSet(Phase.STARTING, Phase.RUNNING) }
+                val stack = Engine(listener)
+                engine = stack
+                if (stopping.get()) return@coroutineScope
+                val drops = launch { writer.droppedCount.collect { status.dropped.value = it } }
+                // Room failure must release the VPN even when the native read is blocked.
+                val guard = launch(start = CoroutineStart.UNDISPATCHED) {
+                    try { awaitCancellation() } finally { stack.stop() }
+                }
+                try {
+                    val builder = Builder().setSession(getString(R.string.app_name))
+                        .setMtu(1500).setBlocking(false)
+                        .addAddress("10.111.222.1", 32)
+                        .addAddress("fd00:7765:6176::1", 128)
+                        .addRoute("0.0.0.0", 0).addRoute("::", 0)
+                        .addDisallowedApplication(packageName)
+                    // No DNS override. Android selects the underlying network's resolvers.
+                    checkNotNull(builder.establish()).use { tun -> stack.run(tun.fd.toLong()) }
+                } finally {
+                    engine = null
+                    guard.cancel()
+                    drops.cancel()
+                }
+            }
+        }
+    }
+
+    private fun requestStop(revoked: Boolean) {
+        stopping.set(true)
+        if (revoked) status.phase.value = Phase.REVOKED
+        else if (job != null) status.phase.value = Phase.STOPPING
+        engine?.stop()
+    }
+
+    override fun onRevoke() {
+        requestStop(true)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        stopping.set(true)
+        engine?.stop()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun foreground() {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.channel), NotificationManager.IMPORTANCE_LOW))
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), flags)
+        val stop = PendingIntent.getService(this, 1, Intent(this, CaptureVpnService::class.java).setAction(STOP), flags)
+        val notice = Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.weaver_monochrome)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(getString(R.string.vpn_notice))
+            .setContentIntent(open)
+            .setOngoing(true)
+            .addAction(Notification.Action.Builder(null, getString(R.string.stop), stop).build())
+            .build()
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(NOTIFICATION, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
+        } else {
+            startForeground(NOTIFICATION, notice)
+        }
+    }
+}
+
+internal class MetadataListener(
+    private val writer: CaptureWriter,
+    private val connectivity: ConnectivityManager,
+    private val protectSocket: (Int) -> Boolean,
+    private val onReady: () -> Unit,
+) : Listener {
+    private data class Active(val row: Connection, val started: Long)
+    private val active = ConcurrentHashMap<Long, Active>()
+    private val sequence = AtomicLong(System.currentTimeMillis() * 1_000_000L)
+
+    override fun protect(fd: Long) = protectSocket(fd.toInt())
+    override fun ready() = onReady()
+
+    override fun opened(id: Long, protocol: Long, source: String, sourcePort: Long, destination: String, destinationPort: Long) {
+        val local = Endpoint(source, sourcePort.toInt())
+        val remote = Endpoint(destination, destinationPort.toInt())
+        val uid = try {
+            connectivity.getConnectionOwnerUid(
+                protocol.toInt(), InetSocketAddress(source, local.port), InetSocketAddress(destination, remote.port),
+            )
+        } catch (_: RuntimeException) { -1 }
+        val row = Connection(
+            sequence.incrementAndGet(), if (protocol == 6L) Transport.TCP else Transport.UDP,
+            local, remote, System.currentTimeMillis(), owner = uid.takeIf { it >= 0 }?.let { Owner(it) },
+        )
+        active[id] = Active(row, SystemClock.elapsedRealtime())
+        writer.offer(row)
+    }
+
+    override fun progress(id: Long, sent: Long, received: Long, closed: Boolean, failed: Boolean) {
+        val flow = (if (closed) active.remove(id) else active[id]) ?: return
+        writer.offer(flow.row.copy(
+            bytesSent = sent,
+            bytesReceived = received,
+            label = when {
+                failed -> ConnectionLabel.FAILED
+                closed -> ConnectionLabel.PASSTHROUGH
+                else -> ConnectionLabel.IN_PROGRESS
+            },
+            durationMillis = if (closed) SystemClock.elapsedRealtime() - flow.started else null,
+        ))
+    }
+}
