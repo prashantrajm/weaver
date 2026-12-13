@@ -60,6 +60,19 @@ class WeaverInspectorTest {
         awaitText("example.weather")
     }
 
+    @Test fun guideIsOptionalAndCanBeReopenedFromSettings() {
+        awaitText("Set up your first capture")
+        compose.onNodeWithText("Set up your first capture").performClick()
+        compose.onNodeWithText("Allow a local VPN").assertIsDisplayed()
+        compose.onNodeWithText("Close guide").performClick()
+        compose.onNodeWithText("More").performClick()
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("Run setup guide").performScrollTo().performClick()
+        compose.onNodeWithText("Review VPN permission").performScrollTo().assertIsDisplayed()
+        org.junit.Assert.assertFalse(container.decryption.enabled.value)
+        org.junit.Assert.assertFalse(container.certificateFile.exists())
+    }
+
     @Test fun settingsApplyRetentionOnlyAfterConfirmationAndPersistTheme() {
         compose.onNodeWithText("More").performClick()
         compose.onNodeWithText("Settings").performClick()
@@ -312,6 +325,9 @@ class WeaverInspectorTest {
         compose.onNodeWithText(text(R.string.trust_run)).performScrollTo().performClick()
         awaitText(text(R.string.trust_verified))
         compose.onNodeWithText(text(R.string.trust_verified)).performScrollTo().assertIsDisplayed()
+        compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
+        compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        compose.onNodeWithText(text(R.string.trust_verified)).assertDoesNotExist()
     }
 
     @Test fun upgradedRequestsListWebSocketMessages() {

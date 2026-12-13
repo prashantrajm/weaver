@@ -56,6 +56,7 @@ internal fun InspectorScreen(
     decrypt: Boolean = false,
     loadBody: suspend (Long, Boolean) -> ByteArray? = { _, _ -> null },
     loadMessages: suspend (Long) -> List<SocketMessage> = { emptyList() },
+    onWizard: () -> Unit = {},
     onApps: () -> Unit = {},
     onSettings: () -> Unit = {},
     onSetup: () -> Unit,
@@ -164,6 +165,7 @@ internal fun InspectorScreen(
                                         else -> {
                                             Text(stringResource(if (active) R.string.waiting else R.string.no_records), style = MaterialTheme.typography.titleMedium)
                                             Text(stringResource(if (active) R.string.waiting_info else R.string.capture_info))
+                                            if (!active) Button(onWizard) { Text("Set up your first capture") }
                                         }
                                     }
                                 }

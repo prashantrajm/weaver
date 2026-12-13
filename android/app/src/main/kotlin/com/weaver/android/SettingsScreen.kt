@@ -25,7 +25,7 @@ internal val Phase.busy get() = this == Phase.RUNNING || this == Phase.STARTING 
 @Composable
 internal fun SettingsScreen(
     container: AppContainer, settings: Preferences, phase: Phase, selected: TrafficRow?,
-    apps: () -> Unit, setup: () -> Unit, security: () -> Unit, back: () -> Unit,
+    apps: () -> Unit, setup: () -> Unit, wizard: () -> Unit, security: () -> Unit, back: () -> Unit,
 ) {
     var helper by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     if (helper) {
@@ -73,6 +73,7 @@ internal fun SettingsScreen(
             Options(Appearance.entries, settings.appearance, true, { it.name }) { container.settings.save(settings.copy(appearance = it)) }
             HorizontalDivider()
             Text("HTTPS inspection", style = MaterialTheme.typography.titleMedium)
+            Button(wizard, enabled = !phase.busy) { Text("Run setup guide") }
             OutlinedButton(setup, enabled = !phase.busy) { Text("Certificate, trust and bypass rules") }
             OutlinedButton(apps) { Text("Apps and decryption scope") }
             Row(verticalAlignment = Alignment.CenterVertically) {

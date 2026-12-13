@@ -158,6 +158,7 @@ class MainActivity : ComponentActivity() {
                 Appearance.Dark -> true
             }
             MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
+                var wizard by rememberSaveable { mutableStateOf(false) }
                 var settings by rememberSaveable { mutableStateOf(false) }
                 var showApps by rememberSaveable { mutableStateOf(false) }
                 var setup by rememberSaveable { mutableStateOf(false) }
@@ -165,7 +166,13 @@ class MainActivity : ComponentActivity() {
                 val phase by capture.phase.collectAsStateWithLifecycle()
                 val dropped by capture.dropped.collectAsStateWithLifecycle()
                 val decrypt by (application as WeaverApplication).container.decryption.enabled.collectAsStateWithLifecycle()
-                if (showApps && !review) {
+                if (wizard && !review && !phase.busy) {
+                    SetupWizard(container, ::openSecuritySettings, ::openVpnSettings, { wizard = false }) {
+                        wizard = false
+                        settings = false
+                        review = true
+                    }
+                } else if (showApps && !review) {
                     val rows by apps.state.collectAsStateWithLifecycle()
                     BackHandler { showApps = false }
                     AppsScreen(rows, apps::scope, apps::forget) { showApps = false }
@@ -175,14 +182,14 @@ class MainActivity : ComponentActivity() {
                 } else if (settings && !review) {
                     BackHandler { settings = false }
                     SettingsScreen(container, preferences, phase, state.selected, { showApps = true },
-                        { setup = true }, ::openSecuritySettings) { settings = false }
+                        { setup = true }, { wizard = true }, ::openSecuritySettings) { settings = false }
                 } else {
                     InspectorScreen(
                         state, inspector::update, inspector::select,
                         inspector::clear, inspector::observe, phase, dropped,
                         ::requestCapture, { command(CaptureVpnService.STOP) },
-                        review, { setup = false; showApps = false; settings = false; review = false },
-                        onApps = { showApps = true }, onSettings = { settings = true },
+                        review, { wizard = false; setup = false; showApps = false; settings = false; review = false },
+                        onWizard = { wizard = true }, onApps = { showApps = true }, onSettings = { settings = true },
                         decrypt = decrypt, loadBody = inspector::body, loadMessages = inspector::messages,
                     ) { setup = true }
                 }
@@ -216,30 +223,6 @@ private fun SetupScreen(
     onBack: () -> Unit,
 ) {
     val container = (LocalContext.current.applicationContext as WeaverApplication).container
-    val scope = rememberCoroutineScope()
-    var revision by remember { mutableIntStateOf(0) }
-    var working by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<Int?>(null) }
-    var exported by remember { mutableStateOf<Int?>(null) }
-    var checking by remember { mutableStateOf(false) }
-    var trust by remember { mutableStateOf<TrustCheck?>(null) }
-    val status by remember(container, revision) {
-        certificateStatuses(container.certificateFile, container.authority)
-    }.collectAsStateWithLifecycle(
-        initialValue = CertificateStatus(R.string.cert_checking),
-        minActiveState = Lifecycle.State.RESUMED,
-    )
-    val prepare: () -> Unit = {
-        if (!working) {
-            working = true
-            failure = null
-            scope.launch {
-                failure = prepareCertificate(container.authority)
-                working = false
-                revision++
-            }
-        }
-    }
     val type = MaterialTheme.typography
     Surface {
         Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
@@ -269,36 +252,7 @@ private fun SetupScreen(
                     Text(stringResource(R.string.vpn_settings))
                 }
                 HorizontalDivider()
-                Text(stringResource(R.string.cert_title), style = type.titleMedium)
-                Text(stringResource(status.local))
-                status.store?.let { store ->
-                    Text(stringResource(store))
-                    Text(stringResource(R.string.cert_limit), style = type.bodySmall)
-                }
-                CertificateAction(status.plan, working, failure, prepare)
-                if (status.plan == CaPlan.Reuse) {
-                    InstallGuide(exported, onOpenSecurity) {
-                        scope.launch { exported = exportCertificate(container.certificateFile, container.downloads) }
-                    }
-                    TrustCheckSection(checking, trust) {
-                        if (!checking) {
-                            checking = true
-                            trust = null
-                            scope.launch {
-                                trust = runTrustSelfTest(
-                                    container.authority, container.pipeline, container.chainTrust,
-                                    resolve = container.resolveHost, roots = container.serverRoots,
-                                )
-                                checking = false
-                                revision++
-                            }
-                        }
-                    }
-                }
-                HorizontalDivider()
-                val decrypt by container.decryption.enabled.collectAsStateWithLifecycle()
-                val decrypting by container.capture.decrypting.collectAsStateWithLifecycle()
-                DecryptionSection(decrypt, decrypting, status.plan == CaPlan.Reuse, container.decryption::set)
+                CertificatePanel(container, onOpenSecurity)
                 HorizontalDivider()
                 PassthroughSection(container.passthrough)
             }
@@ -450,5 +404,87 @@ private fun TrustCheckSection(checking: Boolean, result: TrustCheck?, onRun: () 
             stringResource(it.message()),
             color = if (it == TrustCheck.VERIFIED) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
         )
+    }
+}
+
+@Composable
+internal fun CertificatePanel(
+    container: AppContainer, onOpenSecurity: () -> Unit, guided: Boolean = false, next: () -> Unit = {},
+) {
+    val scope = rememberCoroutineScope()
+    var revision by remember { mutableIntStateOf(0) }
+    var working by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<Int?>(null) }
+    var exported by remember { mutableStateOf<Int?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    var trust by remember { mutableStateOf<TrustCheck?>(null) }
+    var generation by remember { mutableIntStateOf(0) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(container) {
+        onPauseOrDispose {
+            generation++
+            trust = null
+            checking = false
+        }
+    }
+    val status by remember(container, revision) {
+        certificateStatuses(container.certificateFile, container.authority)
+    }.collectAsStateWithLifecycle(
+        initialValue = CertificateStatus(R.string.cert_checking),
+        minActiveState = Lifecycle.State.RESUMED,
+    )
+    val prepare: () -> Unit = {
+        if (!working) {
+            working = true
+            failure = null
+            generation++
+            checking = false
+            trust = null
+            exported = null
+            scope.launch {
+                failure = prepareCertificate(container.authority)
+                working = false
+                revision++
+            }
+        }
+    }
+    val type = MaterialTheme.typography
+    Text(stringResource(R.string.cert_title), style = type.titleMedium)
+    Text(stringResource(status.local))
+    status.store?.let { store ->
+        Text(stringResource(store))
+        Text(stringResource(R.string.cert_limit), style = type.bodySmall)
+    }
+    CertificateAction(status.plan, working, failure, prepare)
+    if (status.plan == CaPlan.Reuse) {
+        InstallGuide(exported, onOpenSecurity) {
+            scope.launch { exported = exportCertificate(container.certificateFile, container.downloads) }
+        }
+        TrustCheckSection(checking, trust) {
+            if (!checking) {
+                checking = true
+                trust = null
+                val attempt = ++generation
+                scope.launch {
+                    val result = runTrustSelfTest(
+                        container.authority, container.pipeline, container.chainTrust,
+                        resolve = container.resolveHost, roots = container.serverRoots,
+                    )
+                    if (attempt == generation) {
+                        trust = result
+                        checking = false
+                        revision++
+                    }
+                }
+            }
+        }
+    }
+    HorizontalDivider()
+    val decrypt by container.decryption.enabled.collectAsStateWithLifecycle()
+    val decrypting by container.capture.decrypting.collectAsStateWithLifecycle()
+    val verified = status.plan == CaPlan.Reuse && trust == TrustCheck.VERIFIED
+    if (!guided || verified || decrypt) DecryptionSection(decrypt, decrypting, status.plan == CaPlan.Reuse, container.decryption::set)
+    if (guided) {
+        if (!verified) Text("Run the trust check before continuing with HTTPS.")
+        Button(onClick = next, enabled = decrypt && verified) { Text("Continue with HTTPS") }
     }
 }
