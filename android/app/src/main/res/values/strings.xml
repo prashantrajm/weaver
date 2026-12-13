@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Weaver</string>
+    <string name="idle">Capture unavailable</string>
+    <string name="preview">This preview checks your Android setup. It cannot start a VPN or read traffic.</string>
+    <string name="device">Device</string>
+    <string name="device_info">%1$s · Android %2$s (API %3$d)</string>
+    <string name="vpn_title">Before you use a local VPN</string>
+    <string name="vpn_description">Android allows one active VPN per profile. Starting a local VPN can disconnect your existing VPN.</string>
+    <string name="vpn_settings">Review VPN settings</string>
+    <string name="vpn_unavailable">Open Settings and search for VPN.</string>
+</resources>
