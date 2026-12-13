@@ -9,7 +9,14 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +41,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
+    private val inspector by viewModels<TrafficViewModel>()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -41,7 +50,14 @@ class MainActivity : ComponentActivity() {
         val device = getString(R.string.device_info, Build.MODEL, Build.VERSION.RELEASE, Build.VERSION.SDK_INT)
         setContent {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-                SetupScreen(device, ::openVpnSettings)
+                var setup by rememberSaveable { mutableStateOf(false) }
+                val state by inspector.state.collectAsStateWithLifecycle()
+                if (setup) {
+                    BackHandler { setup = false }
+                    SetupScreen(device, ::openVpnSettings) { setup = false }
+                } else {
+                    InspectorScreen(state, inspector::update, inspector::select) { setup = true }
+                }
             }
         }
     }
@@ -56,7 +72,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun SetupScreen(device: String, onReviewVpn: () -> Unit) {
+private fun SetupScreen(device: String, onReviewVpn: () -> Unit, onBack: () -> Unit) {
     val type = MaterialTheme.typography
     Surface {
         Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
@@ -64,6 +80,9 @@ private fun SetupScreen(device: String, onReviewVpn: () -> Unit) {
                 modifier = Modifier.widthIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                androidx.compose.material3.TextButton(onClick = onBack) {
+                    Text(stringResource(R.string.back))
+                }
                 Text(stringResource(R.string.app_name), style = type.displaySmall)
                 Text(stringResource(R.string.idle), style = type.titleMedium, color = MaterialTheme.colorScheme.primary)
                 Text(stringResource(R.string.preview))
