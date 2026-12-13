@@ -1,6 +1,7 @@
 package com.weaver.data
 
 import com.weaver.model.Connection
+import com.weaver.model.Exchange
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -17,11 +18,16 @@ import kotlin.time.TimeSource
 suspend fun ConnectionStore.record(session: String, produce: suspend (CaptureWriter) -> Unit) {
     require(session.isNotBlank())
     val owners = sessionOwners()
-    CaptureWriter().run(produce) { batch -> write(session, batch.map(owners::resolve)) }
+    CaptureWriter().run(
+        produce,
+        { batch -> write(session, batch.map(owners::resolve)) },
+        { batch -> writeExchanges(session, batch) },
+    )
 }
 
 class CaptureWriter internal constructor(capacity: Int = 1024) {
     private val queue = Channel<Connection>(capacity)
+    private val exchanges = Channel<Exchange>(capacity)
     private val dropped = MutableStateFlow(0L)
     val droppedCount = dropped.asStateFlow()
 
@@ -32,19 +38,26 @@ class CaptureWriter internal constructor(capacity: Int = 1024) {
         return result.isSuccess
     }
 
+    /** Same policy as connections: drop and count rather than wait. */
+    fun offer(exchange: Exchange): Boolean {
+        val result = exchanges.trySend(exchange)
+        if (result.isFailure && !result.isClosed) dropped.update { it + 1 }
+        return result.isSuccess
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
-    private suspend fun batch(first: Connection): List<Connection> {
+    private suspend fun <T> batch(channel: Channel<T>, first: T, key: (T) -> Long): List<T> {
         val start = TimeSource.Monotonic.markNow()
-        val latest = linkedMapOf(first.id to first)
+        val latest = linkedMapOf(key(first) to first)
         // Select between the deadline and receiving. Never cancel an in-flight receive at flush time.
         for (index in 1 until 128) {
             val remaining = 100L - start.elapsedNow().inWholeMilliseconds
             if (remaining <= 0) break
-            val next = select<Connection?> {
-                queue.onReceiveCatching { it.getOrNull() }
+            val next = select<T?> {
+                channel.onReceiveCatching { it.getOrNull() }
                 onTimeout(remaining) { null }
             } ?: break
-            latest[next.id] = next
+            latest[key(next)] = next
         }
         return latest.values.toList()
     }
@@ -52,14 +65,19 @@ class CaptureWriter internal constructor(capacity: Int = 1024) {
     internal suspend fun run(
         produce: suspend (CaptureWriter) -> Unit,
         persist: suspend (List<Connection>) -> Unit,
+        persistExchanges: suspend (List<Exchange>) -> Unit = {},
     ) = coroutineScope {
         launch(Dispatchers.IO) {
-            for (first in queue) persist(batch(first))
+            for (first in queue) persist(batch(queue, first, Connection::id))
+        }
+        launch(Dispatchers.IO) {
+            for (first in exchanges) persistExchanges(batch(exchanges, first, Exchange::id))
         }
         try {
             produce(this@CaptureWriter)
         } finally {
             queue.close()
+            exchanges.close()
         }
     }
 }

@@ -3,10 +3,12 @@ package com.weaver.android
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.weaver.model.Connection
+import com.weaver.traffic.ExchangeRow
 import com.weaver.traffic.TrafficGroup
 import com.weaver.traffic.TrafficQuery
 import com.weaver.traffic.TrafficRow
 import com.weaver.traffic.toRow
+import com.weaver.model.Exchange
 import com.weaver.traffic.traffic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -22,6 +24,8 @@ data class TrafficState(
     val hasRecords: Boolean = false,
     val loading: Boolean = true,
     val storageError: Boolean = false,
+    /** Requests on the selected connection, oldest first. */
+    val exchanges: List<ExchangeRow> = emptyList(),
 )
 
 internal class TrafficViewModel(private val session: InspectorSession) : ViewModel() {
@@ -29,6 +33,7 @@ internal class TrafficViewModel(private val session: InspectorSession) : ViewMod
     private val mutableState = MutableStateFlow(TrafficState())
     val state = mutableState.asStateFlow()
     private var observation: Job? = null
+    private var exchangeObservation: Job? = null
 
     init {
         observe()
@@ -50,7 +55,9 @@ internal class TrafficViewModel(private val session: InspectorSession) : ViewMod
                     selected = selected,
                     hasRecords = rows.isNotEmpty(),
                     loading = false,
+                    exchanges = if (selected != null) previous.exchanges else emptyList(),
                 )
+                if (selected == null) observeExchanges(null)
             }
         }
     }
@@ -71,9 +78,30 @@ internal class TrafficViewModel(private val session: InspectorSession) : ViewMod
 
     fun update(query: TrafficQuery) {
         mutableState.value = state.value.copy(query = query, groups = records.traffic(query), selected = null)
+        observeExchanges(null)
     }
 
     fun select(row: TrafficRow?) {
-        mutableState.value = state.value.copy(selected = row)
+        val changed = row?.id != state.value.selected?.id
+        mutableState.value = state.value.copy(selected = row, exchanges = if (changed) emptyList() else state.value.exchanges)
+        if (changed) observeExchanges(row?.id)
     }
+
+    private fun observeExchanges(connectionId: Long?) {
+        exchangeObservation?.cancel()
+        exchangeObservation = null
+        if (connectionId == null) {
+            if (state.value.exchanges.isNotEmpty()) mutableState.value = state.value.copy(exchanges = emptyList())
+            return
+        }
+        exchangeObservation = viewModelScope.launch {
+            session.exchanges(connectionId).catch { emit(emptyList()) }.collect { rows ->
+                if (state.value.selected?.id == connectionId) {
+                    mutableState.value = state.value.copy(exchanges = rows.map(Exchange::toRow))
+                }
+            }
+        }
+    }
+
+    suspend fun body(exchange: Long, response: Boolean): ByteArray? = session.body(exchange, response)
 }

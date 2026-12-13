@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -54,6 +55,8 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
@@ -147,6 +150,7 @@ class MainActivity : ComponentActivity() {
                 val state by inspector.state.collectAsStateWithLifecycle()
                 val phase by capture.phase.collectAsStateWithLifecycle()
                 val dropped by capture.dropped.collectAsStateWithLifecycle()
+                val decrypt by (application as WeaverApplication).container.decryption.enabled.collectAsStateWithLifecycle()
                 if (setup && !review) {
                     BackHandler { setup = false }
                     SetupScreen(device, ::openVpnSettings, ::openSecuritySettings, ::addTile) { setup = false }
@@ -156,6 +160,7 @@ class MainActivity : ComponentActivity() {
                         inspector::clear, inspector::observe, phase, dropped,
                         ::requestCapture, { command(CaptureVpnService.STOP) },
                         review, { setup = false; review = false },
+                        decrypt = decrypt, loadBody = inspector::body,
                     ) { setup = true }
                 }
             }
@@ -251,6 +256,10 @@ private fun SetupScreen(
                         scope.launch { exported = exportCertificate(container.certificateFile, container.downloads) }
                     }
                 }
+                HorizontalDivider()
+                val decrypt by container.decryption.enabled.collectAsStateWithLifecycle()
+                val decrypting by container.capture.decrypting.collectAsStateWithLifecycle()
+                DecryptionSection(decrypt, decrypting, status.plan == CaPlan.Reuse, container.decryption::set)
             }
         }
     }
@@ -291,5 +300,41 @@ private fun InstallGuide(@StringRes exported: Int?, onOpenSecurity: () -> Unit, 
     Text(stringResource(R.string.install_paths_vary), style = MaterialTheme.typography.bodySmall)
     androidx.compose.material3.OutlinedButton(onClick = onOpenSecurity) {
         Text(stringResource(R.string.open_security))
+    }
+}
+
+@Composable
+private fun DecryptionSection(enabled: Boolean, active: Boolean, available: Boolean, onChange: (Boolean) -> Unit) {
+    var asking by rememberSaveable { mutableStateOf(false) }
+    val type = MaterialTheme.typography
+    androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.decrypt_title), style = type.titleMedium, modifier = Modifier.weight(1f))
+        androidx.compose.material3.Switch(
+            checked = enabled,
+            onCheckedChange = { if (it) asking = true else onChange(false) },
+            enabled = available || enabled,
+            modifier = Modifier.semantics { contentDescription = "Decrypt HTTPS" },
+        )
+    }
+    Text(stringResource(R.string.decrypt_description))
+    if (!available) Text(stringResource(R.string.decrypt_needs_cert), style = type.bodySmall)
+    Text(
+        stringResource(if (active) R.string.decrypt_active else R.string.decrypt_next_start),
+        style = type.bodySmall,
+    )
+    if (asking) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text(stringResource(R.string.decrypt_consent_title)) },
+            text = { Text(stringResource(R.string.decrypt_consent_body), Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { onChange(true); asking = false }) {
+                    Text(stringResource(R.string.agree))
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { asking = false }) { Text(stringResource(android.R.string.cancel)) }
+            },
+        )
     }
 }

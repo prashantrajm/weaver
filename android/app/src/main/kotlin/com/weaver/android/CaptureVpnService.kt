@@ -12,11 +12,13 @@ import android.os.Build
 import android.os.SystemClock
 import bridge.Engine
 import bridge.Listener
+import com.weaver.data.BodyStore
 import com.weaver.data.CaptureWriter
 import com.weaver.data.record
 import com.weaver.model.Connection
 import com.weaver.model.ConnectionLabel
 import com.weaver.model.Endpoint
+import com.weaver.model.Exchange
 import com.weaver.model.Owner
 import com.weaver.model.Transport
 import java.net.InetSocketAddress
@@ -33,6 +35,7 @@ internal class CaptureStatus {
     @Volatile var reviewed = false
     val phase = MutableStateFlow(Phase.IDLE)
     val dropped = MutableStateFlow(0L)
+    val decrypting = MutableStateFlow(false)
 }
 
 internal const val LIVE_SESSION = "device"
@@ -101,10 +104,12 @@ class CaptureVpnService : VpnService() {
             coroutineScope {
                 val connectivity = getSystemService(ConnectivityManager::class.java)
                 val listener = MetadataListener(
-                    writer, connectivity, { protect(it) }, health,
+                    writer, connectivity, { protect(it) }, health, container.store.bodies,
                 ) { status.phase.compareAndSet(Phase.STARTING, Phase.RUNNING) }
                 val stack = Engine(listener)
                 engine = stack
+                listener.decrypt = stack.enableInterception(container.decryption.enabled.value, container.authority)
+                status.decrypting.value = listener.decrypt
                 if (stopping.get()) return@coroutineScope
                 val drops = launch { writer.droppedCount.collect { status.dropped.value = it } }
                 // Room failure must release the VPN even when the native read is blocked.
@@ -142,6 +147,7 @@ class CaptureVpnService : VpnService() {
                 } finally {
                     runCatching { connectivity.unregisterNetworkCallback(network) }
                     engine = null
+                    status.decrypting.value = false
                     guard.cancel()
                     heartbeat?.cancel()
                     drops.cancel()
@@ -198,11 +204,16 @@ internal class MetadataListener(
     private val connectivity: ConnectivityManager,
     private val protectSocket: (Int) -> Boolean,
     private val health: CaptureHealth? = null,
+    private val bodies: BodyStore? = null,
     private val onReady: () -> Unit,
 ) : Listener {
     private data class Active(val row: Connection, val started: Long, val label: ConnectionLabel? = null)
     private val active = ConcurrentHashMap<Long, Active>()
+    private val exchanges = ConcurrentHashMap<Long, Exchange>()
     private val sequence = AtomicLong(System.currentTimeMillis() * 1_000_000L)
+
+    /** True only after interception was installed for this run. */
+    @Volatile var decrypt = false
 
     override fun protect(fd: Long) = protectSocket(fd.toInt())
     override fun ready() = onReady()
@@ -225,8 +236,7 @@ internal class MetadataListener(
         writer.offer(row)
     }
 
-    // Interception is not installed yet, so the engine never asks.
-    override fun decide(id: Long, host: String) = false
+    override fun decide(id: Long, host: String) = decrypt
 
     override fun classified(id: Long, serverName: String, alpn: String, label: Long) {
         val flow = active[id] ?: return
@@ -238,8 +248,31 @@ internal class MetadataListener(
         writer.offer(updated.row.copy(label = updated.label ?: ConnectionLabel.IN_PROGRESS))
     }
 
-    override fun head(id: Long, exchange: Long, response: Boolean, status: Long, method: String, url: String, protocol: String, headers: String) = Unit
-    override fun body(id: Long, exchange: Long, response: Boolean, chunk: ByteArray?, total: Long, end: Boolean) = Unit
+    // Engine exchange numbers restart each run. Rows need IDs unique within the session.
+    override fun head(id: Long, exchange: Long, response: Boolean, status: Long, method: String, url: String, protocol: String, headers: String) {
+        val row = if (response) {
+            exchanges.computeIfPresent(exchange) { _, e ->
+                e.copy(status = status.toInt().takeIf { it in 100..999 }, responseHeaders = headers)
+            }
+        } else {
+            val connection = active[id]?.row ?: return
+            Exchange(connection.id, sequence.incrementAndGet(), System.currentTimeMillis(), method, url, protocol, headers)
+                .also { exchanges[exchange] = it }
+        }
+        row?.let(writer::offer)
+    }
+
+    override fun body(id: Long, exchange: Long, response: Boolean, chunk: ByteArray?, total: Long, end: Boolean) {
+        val current = exchanges[exchange] ?: return
+        if (chunk != null && chunk.isNotEmpty()) bodies?.append(LIVE_SESSION, current.id, response, chunk)
+        if (!end) return
+        val updated = exchanges.computeIfPresent(exchange) { _, e ->
+            if (response) e.copy(responseBytes = total, responseComplete = true)
+            else e.copy(requestBytes = total, requestComplete = true)
+        } ?: return
+        if (updated.responseComplete) exchanges.remove(exchange)
+        writer.offer(updated)
+    }
 
     override fun progress(id: Long, sent: Long, received: Long, closed: Boolean, failed: Boolean) {
         val flow = (if (closed) active.remove(id) else active[id]) ?: return

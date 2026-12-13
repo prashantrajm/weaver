@@ -2,6 +2,7 @@ package com.weaver.data
 
 import android.content.Context
 import android.content.pm.PackageManager
+import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Embedded
@@ -14,6 +15,7 @@ import androidx.room.Upsert
 import com.weaver.model.Connection
 import com.weaver.model.ConnectionLabel
 import com.weaver.model.Endpoint
+import com.weaver.model.Exchange
 import com.weaver.model.Owner
 import com.weaver.model.Transport
 import kotlinx.coroutines.Dispatchers
@@ -72,21 +74,38 @@ internal interface Connections {
     suspend fun clear(session: String)
 }
 
-@Database(entities = [StoredConnection::class], version = 1)
+@Database(
+    entities = [StoredConnection::class, StoredExchange::class],
+    version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
+)
 internal abstract class CaptureDatabase : RoomDatabase() {
     abstract fun connections(): Connections
+    abstract fun exchanges(): Exchanges
 }
 
 /** A connection ID is unique only within its session. */
 class ConnectionStore private constructor(
     private val db: CaptureDatabase,
     private val packagesForUid: (Int) -> Array<String>?,
+    val bodies: BodyStore,
 ) : Closeable {
     companion object {
         fun open(context: Context): ConnectionStore = ConnectionStore(
             Room.databaseBuilder(context.applicationContext, CaptureDatabase::class.java, "connections.db").build(),
             context.applicationContext.packageManager::verifiedPackages,
+            BodyStore(context.applicationContext.noBackupFilesDir.resolve("bodies")),
         )
+    }
+
+    fun observeExchanges(session: String, connectionId: Long): Flow<List<Exchange>> =
+        db.exchanges().observe(session, connectionId)
+            .map { rows -> rows.map(StoredExchange::snapshot) }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
+
+    internal suspend fun writeExchanges(session: String, batch: List<Exchange>) {
+        db.exchanges().write(batch.map { it.stored(session) })
     }
 
     fun observe(session: String, limit: Int = -1): Flow<List<Connection>> = db.connections().observe(session, limit)
@@ -100,7 +119,11 @@ class ConnectionStore private constructor(
         db.connections().write(batch.map { it.stored(session) })
     }
 
-    suspend fun clear(session: String) = db.connections().clear(session)
+    suspend fun clear(session: String) {
+        db.connections().clear(session)
+        db.exchanges().clear(session)
+        bodies.clear(session)
+    }
 
     override fun close() = db.close()
 }

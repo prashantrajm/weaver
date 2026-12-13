@@ -11,6 +11,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.weaver.data.record
 import kotlinx.coroutines.runBlocking
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.onNodeWithContentDescription
+import com.weaver.model.Exchange
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -171,6 +177,60 @@ class WeaverInspectorTest {
         compose.onNodeWithText(text(R.string.cert_create)).assertDoesNotExist()
         compose.onNodeWithText(text(R.string.cert_replace)).assertDoesNotExist()
         org.junit.Assert.assertFalse(container.certificateFile.exists())
+    }
+
+    @Test fun decryptionNeedsACertificateAndItsOwnConsent() {
+        val toggle = { compose.onNodeWithContentDescription("Decrypt HTTPS") }
+        openSetupAndAwait(R.string.decrypt_needs_cert)
+        toggle().performScrollTo().assertIsNotEnabled().assertIsOff()
+        compose.onNodeWithText(text(R.string.cert_create)).performScrollTo().performClick()
+        awaitText(text(R.string.export_action))
+        compose.waitUntil(5000) { compose.onAllNodesWithText(text(R.string.decrypt_needs_cert)).fetchSemanticsNodes().isEmpty() }
+        toggle().performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithText(text(R.string.decrypt_consent_title)).assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(android.R.string.cancel)).performClick()
+        toggle().assertIsOff()
+        org.junit.Assert.assertFalse(container.decryption.enabled.value)
+        toggle().performClick()
+        compose.onNodeWithText(text(R.string.agree)).performClick()
+        toggle().assertIsOn()
+        org.junit.Assert.assertTrue(container.decryption.enabled.value)
+        compose.onNodeWithText(text(R.string.decrypt_next_start)).performScrollTo().assertIsDisplayed()
+
+        // The capture disclosure now describes content inspection.
+        compose.onNodeWithText("Back to traffic").performScrollTo().performClick()
+        compose.onNodeWithText("Start").performClick()
+        compose.onNodeWithText(text(R.string.consent_body_decrypt)).assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+
+        compose.onNodeWithText("Setup").performClick()
+        toggle().performScrollTo().performClick()
+        org.junit.Assert.assertFalse(container.decryption.enabled.value)
+    }
+
+    @Test fun detailShowsDecryptedRequestsWithHeadersAndBodies() {
+        seedHistory()
+        val exchange = Exchange(
+            1, 77, 1000, "POST", "https://news.example/v1/items?page=2", "HTTP/2.0", "Content-Type: application/json\n",
+            status = 201, responseHeaders = "Server: test\n", requestBytes = 11, responseBytes = 9,
+            requestComplete = true, responseComplete = true,
+        )
+        runBlocking {
+            container.store.record(LIVE_SESSION) { it.offer(exchange) }
+            container.store.bodies.append(LIVE_SESSION, 77, false, "{\"q\":\"one\"}".toByteArray())
+            container.store.bodies.append(LIVE_SESSION, 77, true, "{\"ok\":1}".toByteArray())
+        }
+        compose.onNodeWithText("news.example").performClick()
+        val title = compose.activity.getString(R.string.requests, 1)
+        awaitText(title)
+        compose.onNodeWithText(title).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("POST 201 · /v1/items?page=2").performScrollTo().performClick()
+        awaitText("{\"ok\":1}")
+        compose.onNodeWithText("{\"q\":\"one\"}").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Server: test").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Back to traffic").performScrollTo().performClick()
+        compose.onNodeWithText("forecast.example").performClick()
+        compose.onNodeWithText(title).assertDoesNotExist()
     }
 
     @Test fun failureExplanationIsScopedToTheSelectedConnection() {

@@ -17,12 +17,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.weaver.model.ConnectionLabel
+import com.weaver.traffic.BodyPreview
+import com.weaver.traffic.ExchangeRow
 import com.weaver.traffic.FailureDetail
+import com.weaver.traffic.bodyPreview
 import com.weaver.traffic.Filter
 import com.weaver.traffic.GroupBy
 import com.weaver.traffic.TrafficQuery
@@ -41,6 +46,8 @@ internal fun InspectorScreen(
     stop: () -> Unit,
     review: Boolean,
     reviewed: () -> Unit,
+    decrypt: Boolean = false,
+    loadBody: suspend (Long, Boolean) -> ByteArray? = { _, _ -> null },
     onSetup: () -> Unit,
 ) {
     val scroll = rememberLazyListState()
@@ -65,7 +72,11 @@ internal fun InspectorScreen(
             onDismissRequest = dismiss,
             title = { Text(stringResource(if (clearing) R.string.clear_title else R.string.consent_title)) },
             text = {
-                Text(stringResource(if (clearing) R.string.clear_body else R.string.consent_body),
+                Text(stringResource(when {
+                    clearing -> R.string.clear_body
+                    decrypt -> R.string.consent_body_decrypt
+                    else -> R.string.consent_body
+                }),
                     Modifier.verticalScroll(rememberScrollState()))
             },
             confirmButton = {
@@ -96,7 +107,7 @@ internal fun InspectorScreen(
             if (dropped > 0) Text(stringResource(R.string.dropped, dropped), color = MaterialTheme.colorScheme.error)
             HorizontalDivider()
             if (state.selected != null) {
-                ConnectionDetail(state.selected, content) { select(null) }
+                ConnectionDetail(state.selected, state.exchanges, loadBody, content) { select(null) }
                 return@Column
             }
             LazyColumn(state = scroll, modifier = content, contentPadding = PaddingValues(vertical = 12.dp)) {
@@ -202,7 +213,13 @@ internal fun Phase.title() = when (this) {
 }
 
 @Composable
-private fun ConnectionDetail(row: TrafficRow, modifier: Modifier, back: () -> Unit) {
+private fun ConnectionDetail(
+    row: TrafficRow,
+    exchanges: List<ExchangeRow>,
+    loadBody: suspend (Long, Boolean) -> ByteArray?,
+    modifier: Modifier,
+    back: () -> Unit,
+) {
     Column(modifier.verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TextButton(onClick = back) { Text(stringResource(R.string.back)) }
@@ -226,6 +243,54 @@ private fun ConnectionDetail(row: TrafficRow, modifier: Modifier, back: () -> Un
                 Field(R.string.duration, row.durationMillis?.let { stringResource(R.string.elapsed_ms, it) }
                     ?: stringResource(R.string.unavailable))
             }
+        }
+        if (exchanges.isNotEmpty()) {
+            HorizontalDivider()
+            Text(stringResource(R.string.requests, exchanges.size), style = MaterialTheme.typography.titleMedium)
+            exchanges.forEach { ExchangeItem(it, loadBody) }
+        }
+    }
+}
+
+@Composable
+private fun ExchangeItem(exchange: ExchangeRow, loadBody: suspend (Long, Boolean) -> ByteArray?) {
+    var open by rememberSaveable(exchange.id) { mutableStateOf(false) }
+    OutlinedCard(Modifier.fillMaxWidth().clickable { open = !open }) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                "${exchange.method} ${exchange.status ?: stringResource(R.string.awaiting_response)} · ${exchange.path}",
+                style = MaterialTheme.typography.bodyMedium, maxLines = if (open) Int.MAX_VALUE else 2,
+            )
+            if (open) SelectionContainer {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(exchange.url, style = MaterialTheme.typography.bodySmall)
+                    Text(exchange.protocol, style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.request_headers), style = MaterialTheme.typography.labelLarge)
+                    Text(exchange.requestHeaders.ifEmpty { "—" }, style = MaterialTheme.typography.bodySmall)
+                    Body(exchange, false, exchange.requestHeaders, exchange.requestBytes, loadBody)
+                    Text(stringResource(R.string.response_headers), style = MaterialTheme.typography.labelLarge)
+                    Text(exchange.responseHeaders ?: stringResource(R.string.awaiting_response), style = MaterialTheme.typography.bodySmall)
+                    if (exchange.complete) Body(exchange, true, exchange.responseHeaders, exchange.responseBytes, loadBody)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Body(exchange: ExchangeRow, response: Boolean, headers: String?, total: Long, loadBody: suspend (Long, Boolean) -> ByteArray?) {
+    val preview by produceState<BodyPreview?>(null, exchange.id, response, total) {
+        value = bodyPreview(loadBody(exchange.id, response), headers, total)
+    }
+    Text(stringResource(if (response) R.string.response_body else R.string.request_body), style = MaterialTheme.typography.labelLarge)
+    when (val body = preview) {
+        null -> Text(stringResource(R.string.loading_body), style = MaterialTheme.typography.bodySmall)
+        BodyPreview.Empty -> Text(stringResource(R.string.empty_body), style = MaterialTheme.typography.bodySmall)
+        is BodyPreview.Binary -> Text(stringResource(R.string.binary_body, body.size), style = MaterialTheme.typography.bodySmall)
+        is BodyPreview.Unsupported -> Text(stringResource(R.string.encoded_body, body.encoding), style = MaterialTheme.typography.bodySmall)
+        is BodyPreview.Text -> {
+            Text(body.text, style = MaterialTheme.typography.bodySmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
+            if (body.partial) Text(stringResource(R.string.partial_body, total), style = MaterialTheme.typography.labelSmall)
         }
     }
 }

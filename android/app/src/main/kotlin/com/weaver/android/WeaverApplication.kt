@@ -7,6 +7,7 @@ import com.weaver.data.CaKeyStore
 import com.weaver.data.CertificateAuthority
 import com.weaver.data.ConnectionStore
 import com.weaver.model.Connection
+import com.weaver.model.Exchange
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -22,6 +23,8 @@ class WeaverApplication : Application() {
 internal interface InspectorSession {
     val records: Flow<List<Connection>>
     suspend fun clear()
+    fun exchanges(connectionId: Long): Flow<List<Exchange>> = kotlinx.coroutines.flow.flowOf(emptyList())
+    suspend fun body(exchange: Long, response: Boolean): ByteArray? = null
 }
 
 internal const val LIVE_LIMIT = 1000
@@ -36,6 +39,8 @@ internal class AppContainer(application: Application) {
     /** Tests replace this before first use of [authority]; Robolectric has no AndroidKeyStore. */
     var caKeys: CaKeyStore = AndroidCaKeyStore()
 
+    val decryption = DecryptionSetting(application)
+
     var downloads: DownloadsWriter = MediaStoreDownloads(application.contentResolver)
 
     val authority by lazy { CertificateAuthority(certificateFile, caKeys, Build.MODEL) }
@@ -49,5 +54,10 @@ internal class AppContainer(application: Application) {
             .flowOn(Dispatchers.IO)
 
         override suspend fun clear() = withContext(Dispatchers.IO) { store.clear(LIVE_SESSION) }
+
+        override fun exchanges(connectionId: Long) = store.observeExchanges(LIVE_SESSION, connectionId)
+
+        override suspend fun body(exchange: Long, response: Boolean) =
+            withContext(Dispatchers.IO) { store.bodies.read(LIVE_SESSION, exchange, response) }
     }
 }

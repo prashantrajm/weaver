@@ -60,6 +60,7 @@
     <string name="clear">Clear</string>
     <string name="consent_title">Start a local VPN?</string>
     <string name="consent_body">Weaver uses Android’s VPN to show which apps connect to the internet. This can replace another VPN and continues in the background until you stop it.\n\nWeaver saves app identifiers, IP addresses, domain hints from visible DNS replies, ports, timing and byte counts on this device. These records can reveal services you use. You can clear them after stopping.\n\nWeaver forwards traffic to its original destinations. It does not decrypt HTTPS, store message contents or upload connection records.</string>
+    <string name="consent_body_decrypt">Weaver uses Android’s VPN to show which apps connect to the internet. This can replace another VPN and continues in the background until you stop it.\n\nWeaver saves app identifiers, IP addresses, domain names, ports, timing and byte counts on this device. HTTPS decryption is on: for apps that trust Weaver’s certificate, Weaver also saves request and response headers and up to 1 MiB of each body. These can include personal data and credentials.\n\nWeaver forwards traffic to its original destinations and does not upload records. You can clear them after stopping.</string>
     <string name="agree">Agree and continue</string>
     <string name="dns_match">DNS hint · %1$s</string>
     <string name="dns_hint">A recent DNS answer linked this name to the IP. The connection may use another name.</string>
@@ -104,7 +105,29 @@
     <string name="install_paths_vary">Menu names differ between Android versions and manufacturers. If you cannot find these items, search Settings for “CA certificate”. Android shows a warning because an installed CA can read secure traffic from apps that trust it.</string>
     <string name="open_security">Open security settings</string>
     <string name="security_unavailable">Security settings are not available on this device.</string>
+    <string name="decrypt_title">Decrypt HTTPS</string>
+    <string name="decrypt_description">Shows requests and responses from apps that trust the installed certificate, such as browsers and debug builds that opt in. Other apps keep working, and Weaver labels why it could not read them.</string>
+    <string name="decrypt_needs_cert">Create the certificate first.</string>
+    <string name="decrypt_next_start">Changes apply the next time capture starts.</string>
+    <string name="decrypt_active">Decryption is active in the current capture.</string>
+    <string name="decrypt_consent_title">Decrypt HTTPS traffic?</string>
+    <string name="decrypt_consent_body">When capture is on, Weaver will read the contents of HTTPS requests and responses from apps that trust Weaver’s certificate. This can include messages, account details, passwords and tokens.
+
+Weaver saves headers and up to 1 MiB of each body on this device so you can inspect them. It does not upload them. Clear history to delete them.
+
+Weaver checks each server’s certificate against Android’s system certificates before decrypting. Apps that reject Weaver’s certificate are passed through unchanged.</string>
     <string name="cert_limit">This check cannot tell whether an app trusts the certificate.</string>
+    <string name="requests">Requests (%1$d)</string>
+    <string name="awaiting_response">Waiting…</string>
+    <string name="request_headers">Request headers</string>
+    <string name="response_headers">Response headers</string>
+    <string name="request_body">Request body</string>
+    <string name="response_body">Response body</string>
+    <string name="loading_body">Loading…</string>
+    <string name="empty_body">No body</string>
+    <string name="binary_body">Binary body · %1$,d B</string>
+    <string name="encoded_body">Encoded with %1$s. Weaver cannot preview it yet.</string>
+    <string name="partial_body">Partial preview. Full size: %1$,d B</string>
     <string name="failure_no_transfer">Weaver recorded no data in either direction before the connection failed.</string>
     <string name="failure_sent_only">Weaver recorded outgoing data but no reply before the connection failed.</string>
     <string name="failure_received">Weaver recorded incoming data before the connection failed.</string>

@@ -50,3 +50,28 @@ data class Connection(
 
 private fun String?.normalizedHost(): String? =
     this?.trim()?.trimEnd('.')?.lowercase()?.takeIf { it.isNotEmpty() }
+
+/**
+ * One HTTP request and its response on a decrypted or cleartext connection.
+ * Byte counts are full sizes. Stored bodies may be shorter, up to the capture limit.
+ */
+data class Exchange(
+    val connectionId: Long,
+    val id: Long,
+    val startedAtMillis: Long,
+    val method: String,
+    val url: String,
+    val protocol: String,
+    val requestHeaders: String,
+    val status: Int? = null,
+    val responseHeaders: String? = null,
+    val requestBytes: Long = 0,
+    val responseBytes: Long = 0,
+    val requestComplete: Boolean = false,
+    val responseComplete: Boolean = false,
+) {
+    init {
+        require(requestBytes >= 0 && responseBytes >= 0)
+        require(status == null || status in 100..999)
+    }
+}
