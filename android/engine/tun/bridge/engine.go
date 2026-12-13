@@ -34,21 +34,24 @@ type Listener interface {
 }
 
 type Engine struct {
-	ctx      context.Context
-	cancel   context.CancelFunc
-	listener Listener
-	connect  func(string, string) (net.Conn, error)
-	names    atomic.Pointer[nameCache]
-	next     atomic.Int64
-	mu       sync.Mutex
-	jobs     sync.WaitGroup
-	started  atomic.Bool
-	stalled  atomic.Bool
+	ctx        context.Context
+	cancel     context.CancelFunc
+	udpContext context.Context
+	cancelUDP  context.CancelFunc
+	listener   Listener
+	connect    func(string, string) (net.Conn, error)
+	names      atomic.Pointer[nameCache]
+	next       atomic.Int64
+	mu         sync.Mutex
+	jobs       sync.WaitGroup
+	started    atomic.Bool
+	stalled    atomic.Bool
 }
 
 func NewEngine(listener Listener) *Engine {
 	ctx, cancel := context.WithCancel(context.Background())
 	engine := &Engine{ctx: ctx, cancel: cancel, listener: listener}
+	engine.udpContext, engine.cancelUDP = context.WithCancel(ctx)
 	engine.connect = engine.dial
 	engine.ResetNames()
 	return engine
@@ -56,6 +59,20 @@ func NewEngine(listener Listener) *Engine {
 
 // ResetNames invalidates old-network responses, including ones still in flight.
 func (e *Engine) ResetNames() { e.names.Store(&nameCache{}) }
+
+// UDP sockets can stay bound to a defunct route until the idle timeout.
+// Retire them so the next datagram can open a fresh socket. Leave working
+// TCP streams alone. Broken streams require a retry from the originating app.
+func (e *Engine) NetworkChanged() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.ctx.Err() != nil {
+		return
+	}
+	e.ResetNames()
+	e.cancelUDP()
+	e.udpContext, e.cancelUDP = context.WithCancel(e.ctx)
+}
 
 func (e *Engine) Stalled() bool { return e.stalled.Load() }
 
@@ -221,6 +238,11 @@ func (e *Engine) accept(tuple stack.TransportEndpointID, local net.Conn, datagra
 		local.Close()
 		return
 	}
+	names := e.names.Load()
+	ctx := e.ctx
+	if datagram {
+		ctx = e.udpContext
+	}
 	e.jobs.Add(1)
 	go func() {
 		defer e.jobs.Done()
@@ -231,14 +253,13 @@ func (e *Engine) accept(tuple stack.TransportEndpointID, local net.Conn, datagra
 		}
 		id := e.next.Add(1)
 		src, dst := tuple.Remote, tuple.Local
-		names := e.names.Load()
 		e.listener.Opened(id, protocol, src.Addr().String(), int(src.Port()), dst.Addr().String(), int(dst.Port()), names.lookup(dst.Addr(), time.Now()))
 		stats := counters{}
 		failed := true
 		defer func() {
-			e.listener.Progress(id, stats.sent.Load(), stats.received.Load(), true, failed && e.ctx.Err() == nil)
+			e.listener.Progress(id, stats.sent.Load(), stats.received.Load(), true, failed && ctx.Err() == nil)
 		}()
-		if !dst.Addr().IsGlobalUnicast() || dst.Port() == 0 {
+		if ctx.Err() != nil || !dst.Addr().IsGlobalUnicast() || dst.Port() == 0 {
 			return
 		}
 		remote, err := e.connect(network, dst.String())
@@ -249,7 +270,7 @@ func (e *Engine) accept(tuple stack.TransportEndpointID, local net.Conn, datagra
 		if datagram && dst.Port() == 53 {
 			remote = &dnsConn{Conn: remote, names: names}
 		}
-		failed = relay(e.ctx, local, remote, datagram, &stats, func() {
+		failed = relay(ctx, local, remote, datagram, &stats, func() {
 			e.listener.Progress(id, stats.sent.Load(), stats.received.Load(), false, false)
 		}) != nil
 	}()

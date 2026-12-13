@@ -118,6 +118,29 @@ func testTunnel(t *testing.T, network string, dest netip.Addr) {
 	if host := <-listener.open; host != dest.String() {
 		t.Fatalf("destination %s", host)
 	}
+	old := engine.names.Load()
+	engine.NetworkChanged()
+	if engine.names.Load() == old {
+		t.Fatal("old DNS cache survived handover")
+	}
+	expected := [2]int64{8, 8}
+	if network == "udp" {
+		select {
+		case counts := <-listener.closed:
+			if counts != [2]int64{4, 4} {
+				t.Fatal(counts)
+			}
+		case <-ctx.Done():
+			t.Fatal("stale UDP mapping survived handover")
+		}
+		expected = [2]int64{4, 4}
+	}
+	if _, err := conn.Write([]byte("next")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadFull(conn, buf); err != nil || string(buf) != "next" {
+		t.Fatalf("handover reply %q, %v", buf, err)
+	}
 	engine.Stop()
 	select {
 	case err := <-stopped:
@@ -127,7 +150,7 @@ func testTunnel(t *testing.T, network string, dest netip.Addr) {
 	case <-ctx.Done():
 		t.Fatal("shutdown blocked")
 	}
-	if counts := <-listener.closed; counts != [2]int64{4, 4} {
+	if counts := <-listener.closed; counts != expected {
 		t.Fatal(counts)
 	}
 }

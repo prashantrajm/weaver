@@ -94,8 +94,9 @@ class CaptureVpnService : VpnService() {
     private suspend fun capture() {
         container.store.record(LIVE_SESSION) { writer ->
             coroutineScope {
+                val connectivity = getSystemService(ConnectivityManager::class.java)
                 val listener = MetadataListener(
-                    writer, getSystemService(ConnectivityManager::class.java), { protect(it) },
+                    writer, connectivity, { protect(it) },
                 ) { status.phase.compareAndSet(Phase.STARTING, Phase.RUNNING) }
                 val stack = Engine(listener)
                 engine = stack
@@ -105,7 +106,9 @@ class CaptureVpnService : VpnService() {
                 val guard = launch(start = CoroutineStart.UNDISPATCHED) {
                     try { awaitCancellation() } finally { stack.stop() }
                 }
+                val network = UnderlyingNetwork(stack::networkChanged, stack::resetNames)
                 try {
+                    connectivity.registerDefaultNetworkCallback(network)
                     val builder = Builder().setSession(getString(R.string.app_name))
                         .setMtu(1500).setBlocking(false)
                         .addAddress("10.111.222.1", 32)
@@ -120,6 +123,7 @@ class CaptureVpnService : VpnService() {
                         status.phase.compareAndSet(Phase.RUNNING, Phase.STALLED)
                     }
                 } finally {
+                    runCatching { connectivity.unregisterNetworkCallback(network) }
                     engine = null
                     guard.cancel()
                     drops.cancel()
