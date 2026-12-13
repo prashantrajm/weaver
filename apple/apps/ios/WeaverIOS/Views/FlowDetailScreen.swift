@@ -3,255 +3,540 @@ import SwiftUI
 import WeaverCore
 import InspectorKit
 
-/// Per-request detail: a summary header, a Request /
-/// Response segment, then segmented sub-tabs (Headers · Query · Body · Raw ·
-/// Preview) — collapsible into one scroll. When interception failed or the host
-/// was bypassed we explain *why* in plain English instead of showing an empty
-/// body (the honest per-flow labeling that's our wedge).
+/// Per-request detail, laid out flat to give the content the space: a compact
+/// overview (method, status, URL, duration, size) that scrolls away, then a
+/// Request / Response tab bar that stays pinned under the navigation bar.
+/// Each side is a set of plain sections — Query, Authorization (decoded),
+/// Headers (with a raw view) and a Body preview that opens the full-screen
+/// `BodyViewerScreen`. The toolbar steps to the previous / next request on the
+/// same host without going back.
+/// When interception failed or the host was bypassed we explain *why* in plain
+/// English instead of showing an empty body.
 struct FlowDetailScreen: View {
     @EnvironmentObject var store: IOSCaptureStore
-    let flowID: Flow.ID
+    @EnvironmentObject var inspector: InspectorViewModel
 
+    @State private var currentID: Flow.ID
     @State private var side: Side = .response
 
     enum Side: String, CaseIterable { case request = "Request", response = "Response" }
 
-    private var flow: Flow? { store.flows.first { $0.id == flowID } }
+    init(flowID: Flow.ID) {
+        _currentID = State(initialValue: flowID)
+    }
+
+    private var flow: Flow? { store.flows.first { $0.id == currentID } }
+
+    /// Requests on the same host, in list order (matching the domain screen,
+    /// including its type filter), for previous / next.
+    private var siblings: [Flow.ID] {
+        guard let host = flow?.host else { return [] }
+        return store.flows.filter { candidate in
+            guard candidate.host == host else { return false }
+            guard let typeFilter = inspector.typeFilter else { return true }
+            return candidate.kind == typeFilter || candidate.id == currentID
+        }.map(\.id)
+    }
+
+    private var position: Int? { siblings.firstIndex(of: currentID) }
 
     var body: some View {
         Group {
             if let flow {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        SummaryCard(flow: flow)
+                    LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                        OverviewHeader(flow: flow)
 
                         if flow.bypassed {
                             OpaqueFlowExplainer(
                                 icon: "lock.open", tint: .secondary,
                                 title: "Tunnelled without decryption",
                                 message: flow.error ?? "This host is on the bypass list, so its traffic passed through untouched — the app's own TLS is intact and no plaintext was captured.")
+                                .padding(16)
                         } else if flow.tlsInterceptionFailed {
-                            PinnedFlowExplainer(flow: flow)
+                            PinnedFlowExplainer(flow: flow).padding(16)
                         } else if flow.isWebSocket {
-                            WebSocketSection(flow: flow)
+                            WebSocketSection(flow: flow).padding(16)
                         } else {
-                            Picker("Side", selection: $side) {
-                                ForEach(Side.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                            Section {
+                                MessageSections(flow: flow, isResponse: side == .response)
+                                    .id("\(flow.id)-\(side.rawValue)")
+                                    .padding(.bottom, 24)
+                            } header: {
+                                SideTabBar(selection: $side)
                             }
-                            .pickerStyle(.segmented)
-
-                            MessageSection(
-                                headers: side == .request ? flow.requestHeaders : flow.responseHeaders,
-                                bodyData: side == .request ? flow.requestBody : flow.responseBody,
-                                url: flow.url,
-                                contentType: side == .request
-                                    ? flow.requestHeaders.first { $0.name.lowercased() == "content-type" }?.value
-                                    : flow.contentType)
                         }
                     }
-                    .padding(16)
                 }
             } else {
                 ContentUnavailableView("Request gone", systemImage: "questionmark",
                                        description: Text("This request was cleared."))
             }
         }
-        .navigationTitle(flow?.host ?? "Request")
+        .navigationTitle(flow.map(Self.title) ?? "Request")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button("Previous Request", systemImage: "chevron.up") { step(-1) }
+                    .disabled((position ?? 0) == 0)
+                Button("Next Request", systemImage: "chevron.down") { step(1) }
+                    .disabled(position.map { $0 >= siblings.count - 1 } ?? true)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 if let flow {
-                    ShareLink(item: flow.url.absoluteString) { Image(systemName: "square.and.arrow.up") }
+                    Menu {
+                        Button("Copy URL", systemImage: "link") {
+                            UIPasteboard.general.string = flow.url.absoluteString
+                        }
+                        ShareLink(item: flow.url.absoluteString) {
+                            Label("Share URL", systemImage: "square.and.arrow.up")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                    }
                 }
             }
         }
+        .sensoryFeedback(.selection, trigger: currentID)
+    }
+
+    private func step(_ delta: Int) {
+        guard let position else { return }
+        let target = position + delta
+        guard siblings.indices.contains(target) else { return }
+        currentID = siblings[target]
+    }
+
+    /// "GET /status": method plus the last path segment, as a compact title.
+    private static func title(_ flow: Flow) -> String {
+        let last = flow.url.lastPathComponent
+        return "\(flow.method) /\(last == "/" ? "" : last)"
     }
 }
 
-/// Method · status · URL, then a timing block, on a glass card.
-private struct SummaryCard: View {
+/// Compact, flat overview at the top of the detail: method, status and send
+/// time; the URL; then duration, size, protocol and client on one line. It
+/// scrolls away so the headers and body get the screen.
+private struct OverviewHeader: View {
     let flow: Flow
+    @State private var urlExpanded = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Text(flow.method)
-                    .font(.caption.weight(.bold).monospaced())
+                    .font(.subheadline.weight(.bold).monospaced())
                     .foregroundStyle(FlowPresentation.methodColor(flow.method))
                 if let code = flow.statusCode {
                     Text("\(code)")
                         .font(.caption.weight(.bold).monospaced())
+                        .padding(.horizontal, 7).padding(.vertical, 2)
                         .foregroundStyle(FlowPresentation.statusCodeColor(code))
+                        .background(FlowPresentation.statusCodeColor(code).opacity(0.14), in: .capsule)
+                } else if flow.error != nil {
+                    Text("ERR").font(.caption.weight(.bold).monospaced()).foregroundStyle(.red)
                 }
                 Spacer()
-                Label(FlowPresentation.protoLabel(flow), systemImage: flow.isTLS ? "lock.fill" : "lock.open")
-                    .font(.caption2.monospaced())
+                Text(FlowPresentation.timestamp(flow.startedAt))
+                    .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
+
             Text(flow.url.absoluteString)
                 .font(.footnote.monospaced())
+                .lineLimit(urlExpanded ? nil : 2)
+                .truncationMode(.middle)
                 .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
+                .onTapGesture { withAnimation(.snappy(duration: 0.2)) { urlExpanded.toggle() } }
 
-            TimingBlock(flow: flow)
+            HStack(spacing: 12) {
+                if let ms = flow.durationMS, let text = FlowPresentation.durationString(ms) {
+                    Label(text, systemImage: "timer")
+                        .foregroundStyle(FlowPresentation.durationColor(ms))
+                } else if flow.completedAt == nil {
+                    Label("In flight", systemImage: "timer").foregroundStyle(.yellow)
+                }
+                Label(FlowPresentation.byteString(flow.responseSize), systemImage: "arrow.down.circle")
+                Label(FlowPresentation.protoLabel(flow), systemImage: flow.isTLS ? "lock.fill" : "lock.open")
+                Spacer(minLength: 0)
+            }
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+            .labelStyle(.titleAndIcon)
 
-            HStack(spacing: 14) {
-                metric("Size", FlowPresentation.byteString(flow.responseSize))
-                metric("Client", FlowPresentation.clientName(flow))
+            let client = FlowPresentation.clientName(flow)
+            if !client.isEmpty {
+                Text(client)
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
             }
         }
-        .padding(14)
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: .rect(cornerRadius: 18))
-    }
-
-    private func metric(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(label).font(.caption2).foregroundStyle(.secondary)
-            Text(value).font(.caption.monospaced())
-        }
     }
 }
 
-/// Apple-style timing readout: a hero latency figure with a semantic speed
-/// color, alongside the wall-clock send time and completion state.
-private struct TimingBlock: View {
-    let flow: Flow
+/// Full-width Request / Response tabs with a sliding underline. Pinned under
+/// the navigation bar while the sections scroll beneath it.
+private struct SideTabBar: View {
+    @Binding var selection: FlowDetailScreen.Side
+    @Namespace private var underline
 
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 2) {
-                Label("Duration", systemImage: "timer")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .labelStyle(.titleAndIcon)
-                if let ms = flow.durationMS, let text = FlowPresentation.durationString(ms) {
-                    Text(text)
-                        .font(.title3.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(FlowPresentation.durationColor(ms))
-                        .contentTransition(.numericText())
-                } else {
-                    Text("In flight…")
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.yellow)
+        HStack(spacing: 0) {
+            ForEach(FlowDetailScreen.Side.allCases, id: \.self) { side in
+                Button {
+                    withAnimation(.snappy(duration: 0.25)) { selection = side }
+                } label: {
+                    VStack(spacing: 8) {
+                        Text(side.rawValue)
+                            .font(.subheadline.weight(selection == side ? .semibold : .regular))
+                            .foregroundStyle(selection == side ? .primary : .secondary)
+                        ZStack {
+                            Capsule().fill(.clear).frame(height: 3)
+                            if selection == side {
+                                Capsule().fill(.tint).frame(height: 3)
+                                    .matchedGeometryEffect(id: "underline", in: underline)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selection == side ? .isSelected : [])
             }
-
-            Divider().frame(height: 34)
-
-            VStack(alignment: .leading, spacing: 2) {
-                Label("Sent", systemImage: "clock")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .labelStyle(.titleAndIcon)
-                Text(FlowPresentation.timestamp(flow.startedAt))
-                    .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(.primary)
-            }
-            Spacer(minLength: 0)
         }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 12))
+        .padding(.top, 10)
+        .background(.bar)
+        .overlay(alignment: .bottom) { Divider() }
+        .sensoryFeedback(.selection, trigger: selection)
     }
 }
 
-/// Headers · Query · Body · Raw · Preview for one side of the exchange.
-private struct MessageSection: View {
-    let headers: [HTTPHeader]
-    let bodyData: Data?
-    let url: URL
-    let contentType: String?
+/// The sections for one side of the exchange.
+private struct MessageSections: View {
+    let flow: Flow
+    let isResponse: Bool
 
-    enum Tab: String, CaseIterable { case headers = "Headers", query = "Query", body = "Body", raw = "Raw", preview = "Preview" }
-    @State private var tab: Tab = .body
-
+    private var headers: [HTTPHeader] { isResponse ? flow.responseHeaders : flow.requestHeaders }
+    private var bodyData: Data? { isResponse ? flow.responseBody : flow.requestBody }
+    private var contentType: String? {
+        isResponse ? flow.contentType
+                   : flow.requestHeaders.first { $0.name.lowercased() == "content-type" }?.value
+    }
+    private var authorization: AuthorizationInfo? {
+        guard !isResponse,
+              let value = flow.requestHeaders.first(where: {
+                  $0.name.lowercased() == "authorization" || $0.name.lowercased() == "proxy-authorization"
+              })?.value
+        else { return nil }
+        return AuthorizationDecoder.decode(value)
+    }
     private var queryItems: [(String, String)] {
-        URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+        URLComponents(url: flow.url, resolvingAgainstBaseURL: false)?.queryItems?
             .map { ($0.name, $0.value ?? "") } ?? []
     }
 
-    private var tabs: [Tab] {
-        var t: [Tab] = [.headers, .query, .body, .raw]
-        if BodyRenderer.isImage(contentType), let d = bodyData, !d.isEmpty { t.append(.preview) }
-        return t
-    }
-
-    private var active: Tab { tabs.contains(tab) ? tab : .headers }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Picker("Tab", selection: $tab) {
-                ForEach(tabs, id: \.self) { Text($0.rawValue).tag($0) }
+        VStack(alignment: .leading, spacing: 0) {
+            if !isResponse, !queryItems.isEmpty {
+                DetailSection("Query", count: queryItems.count) {
+                    KeyValueRows(pairs: queryItems)
+                }
             }
-            .pickerStyle(.segmented)
-
-            switch active {
-            case .headers: KeyValueCard(pairs: headers.map { ($0.name, $0.value) })
-            case .query: KeyValueCard(pairs: queryItems)
-            case .body: BodyCard(data: bodyData, contentType: contentType, raw: false)
-            case .raw: BodyCard(data: bodyData, contentType: contentType, raw: true)
-            case .preview: ImagePreviewCard(data: bodyData)
+            if let authorization {
+                DetailSection("Authorization") {
+                    AuthorizationView(info: authorization)
+                }
             }
+            HeadersSection(headers: headers, raw: FlowPresentation.rawHead(flow, response: isResponse))
+            BodySection(data: bodyData, contentType: contentType,
+                        title: isResponse ? "Response Body" : "Request Body")
         }
     }
 }
 
-private struct KeyValueCard: View {
+/// A titled, collapsible section: bold title, optional count and accessory,
+/// chevron; content laid out flat beneath it (no card).
+private struct DetailSection<Accessory: View, Content: View>: View {
+    let title: String
+    var count: Int?
+    @ViewBuilder var accessory: () -> Accessory
+    @ViewBuilder var content: () -> Content
+    @State private var expanded = true
+
+    init(_ title: String, count: Int? = nil,
+         @ViewBuilder accessory: @escaping () -> Accessory = { EmptyView() },
+         @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.count = count
+        self.accessory = accessory
+        self.content = content
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) { expanded.toggle() }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(title).font(.title3.weight(.bold))
+                        if let count {
+                            Text("\(count)")
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        Image(systemName: "chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .rotationEffect(.degrees(expanded ? 0 : -90))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Spacer()
+                if expanded { accessory() }
+            }
+            if expanded {
+                content()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(.opacity)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 20)
+    }
+}
+
+/// Header name over value, one per row; long-press a row to copy.
+private struct KeyValueRows: View {
     let pairs: [(String, String)]
+
     var body: some View {
         if pairs.isEmpty {
-            EmptyCard(text: "None")
+            Text("None").font(.caption).foregroundStyle(.tertiary)
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(pairs.enumerated()), id: \.offset) { index, pair in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(pair.0)
-                            .font(.caption.weight(.semibold).monospaced())
-                            .foregroundStyle(.secondary)
+                        Text(pair.0).font(.subheadline.weight(.medium))
                         Text(pair.1)
                             .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
                             .textSelection(.enabled)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 7)
+                    .contentShape(Rectangle())
+                    .contextMenu {
+                        Button("Copy Value", systemImage: "doc.on.doc") { UIPasteboard.general.string = pair.1 }
+                        Button("Copy Name", systemImage: "textformat") { UIPasteboard.general.string = pair.0 }
+                        Button("Copy Header", systemImage: "text.alignleft") {
+                            UIPasteboard.general.string = "\(pair.0): \(pair.1)"
+                        }
+                    }
                     if index < pairs.count - 1 { Divider() }
                 }
             }
-            .padding(12)
-            .glassEffect(.regular, in: .rect(cornerRadius: 16))
         }
     }
 }
 
-private struct BodyCard: View {
+/// Headers as rows, or the raw message head (request/status line + headers).
+private struct HeadersSection: View {
+    let headers: [HTTPHeader]
+    let raw: String
+    @State private var showRaw = false
+
+    var body: some View {
+        DetailSection("Headers", count: headers.count) {
+            HStack(spacing: 6) {
+                Button(showRaw ? "View Rows" : "View Raw") {
+                    withAnimation(.snappy(duration: 0.2)) { showRaw.toggle() }
+                }
+                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = raw }
+                    .labelStyle(.iconOnly)
+            }
+            .font(.caption)
+            .buttonStyle(.glass)
+            .buttonBorderShape(.capsule)
+        } content: {
+            if showRaw {
+                Text(raw)
+                    .font(.caption.monospaced())
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 10))
+            } else {
+                KeyValueRows(pairs: headers.map { ($0.name, $0.value) })
+            }
+        }
+    }
+}
+
+/// Decoded Authorization header: JWT header + payload (with claim dates and an
+/// expiry badge), Basic credentials, or the raw scheme/credentials.
+private struct AuthorizationView: View {
+    let info: AuthorizationInfo
+    @State private var revealPassword = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Label(info.schemeName, systemImage: "key.fill")
+                    .font(.subheadline.weight(.semibold))
+                if case .bearerJWT(let jwt) = info, let alg = jwt.algorithm {
+                    Text(alg).font(.caption2.monospaced()).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if case .bearerJWT(let jwt) = info, let exp = jwt.expiresAt {
+                    let expired = jwt.isExpired()
+                    Text(AuthorizationDecoder.relativeExpiry(exp))
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background((expired ? Color.red : Color.green).opacity(0.15), in: .capsule)
+                        .foregroundStyle(expired ? .red : .green)
+                }
+            }
+
+            switch info {
+            case .bearerJWT(let jwt):
+                claimDates(jwt)
+                jsonBlock("Header", jwt.header)
+                jsonBlock("Payload", jwt.payload)
+                token(jwt.token)
+                Text("Decoded, not verified: the signature can't be checked without the issuer's key.")
+                    .font(.caption2).foregroundStyle(.tertiary)
+            case .bearer(let value):
+                token(value)
+            case .basic(let username, let password):
+                labeled("Username", username)
+                HStack {
+                    labeled("Password", revealPassword ? password : String(repeating: "•", count: min(password.count, 12)))
+                    Spacer()
+                    Button(revealPassword ? "Hide" : "Show") { revealPassword.toggle() }
+                        .font(.caption).buttonStyle(.glass).buttonBorderShape(.capsule)
+                }
+            case .other(_, let credentials):
+                token(credentials)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func claimDates(_ jwt: AuthorizationInfo.JWT) -> some View {
+        let dates: [(String, Date)] = [("Issued", jwt.issuedAt), ("Not before", jwt.notBefore), ("Expires", jwt.expiresAt)]
+            .compactMap { label, date in date.map { (label, $0) } }
+        if !dates.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(dates, id: \.0) { label, date in
+                    HStack {
+                        Text(label).font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Text(date.formatted(date: .abbreviated, time: .standard))
+                            .font(.caption.monospacedDigit())
+                    }
+                }
+            }
+        }
+    }
+
+    private func jsonBlock(_ title: String, _ value: JSONValue) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(SyntaxTheme.attributed(
+                SyntaxHighlighter.highlightedChunks(value.prettyPrinted(), language: .json,
+                                                    maxLines: .max, maxCharacters: .max).joined().map { $0 }))
+                .font(.caption.monospaced())
+                .textSelection(.enabled)
+        }
+    }
+
+    private func token(_ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Token").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Spacer()
+                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = value }
+                    .labelStyle(.iconOnly).font(.caption)
+            }
+            Text(value)
+                .font(.caption2.monospaced())
+                .foregroundStyle(.secondary)
+                .lineLimit(4)
+                .textSelection(.enabled)
+        }
+    }
+
+    private func labeled(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(value).font(.caption.monospaced()).textSelection(.enabled)
+        }
+    }
+}
+
+/// Inline body preview (first lines, highlighted, line-numbered) with a button
+/// into the full-screen viewer. Images show inline; empty bodies say so.
+private struct BodySection: View {
     let data: Data?
     let contentType: String?
-    let raw: Bool
+    let title: String
+
+    static let previewRows = 12
+
+    @State private var document: BodyDocument?
 
     var body: some View {
         if let data, !data.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                let text = BodyRenderer.text(data, contentType: contentType, raw: raw)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    Text(text)
-                        .font(.caption.monospaced())
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+            DetailSection("Body") {
+                Text(FlowPresentation.byteString(data.count))
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+            } content: {
+                VStack(alignment: .leading, spacing: 10) {
+                    if BodyRenderer.isImage(contentType) {
+                        ImagePreviewCard(data: data)
+                    } else if let document {
+                        let preview = document.preview(rows: Self.previewRows)
+                        BodyLinesView(rows: preview.rows, lineCount: document.lineCount)
+                            .padding(.vertical, 8)
+                            .padding(.trailing, 8)
+                            .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 10))
+                        if preview.truncated {
+                            Text("\(document.lineCount) lines")
+                                .font(.caption2).foregroundStyle(.tertiary)
+                        }
+                    } else {
+                        ProgressView().frame(maxWidth: .infinity)
+                    }
+                    NavigationLink {
+                        BodyViewerScreen(title: title, data: data, contentType: contentType)
+                    } label: {
+                        Label("View Body", systemImage: "arrow.up.left.and.arrow.down.right")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glassProminent)
                 }
-                Button("Copy", systemImage: "doc.on.doc") {
-                    UIPasteboard.general.string = text
-                }
-                .font(.caption)
-                .buttonStyle(.glass)
-                .buttonBorderShape(.capsule)
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .glassEffect(.regular, in: .rect(cornerRadius: 16))
+            .task(id: data) {
+                let contentType = contentType
+                document = await Task.detached(priority: .userInitiated) {
+                    let text = BodyRenderer.text(data, contentType: contentType, raw: false)
+                    return BodyDocument(text: text,
+                                        language: SyntaxLanguage.detect(contentType: contentType, text: text))
+                }.value
+            }
         } else {
-            EmptyCard(text: "No body")
+            DetailSection("Body") {
+                Text("No body").font(.caption).foregroundStyle(.tertiary)
+            }
         }
     }
 }
