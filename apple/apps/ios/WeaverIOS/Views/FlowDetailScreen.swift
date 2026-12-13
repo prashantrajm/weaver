@@ -483,7 +483,8 @@ private struct AuthorizationView: View {
 }
 
 /// Inline body preview (first lines, highlighted, line-numbered) with a button
-/// into the full-screen viewer. Images show inline; empty bodies say so.
+/// into the full-screen viewer. Images and Rive animations show inline; empty
+/// bodies say so.
 private struct BodySection: View {
     let data: Data?
     let contentType: String?
@@ -492,6 +493,8 @@ private struct BodySection: View {
     static let previewRows = 12
 
     @State private var document: BodyDocument?
+    /// `.riv` bytes when the body is a Rive file (possibly gzip-encoded).
+    @State private var riveData: Data?
 
     var body: some View {
         if let data, !data.isEmpty {
@@ -501,7 +504,16 @@ private struct BodySection: View {
                     .foregroundStyle(.secondary)
             } content: {
                 VStack(alignment: .leading, spacing: 10) {
-                    if BodyRenderer.isImage(contentType) {
+                    if let riveData {
+                        RivePreviewView(data: riveData)
+                        NavigationLink {
+                            RivePreviewScreen(title: title, data: riveData)
+                        } label: {
+                            Label("Open Player", systemImage: "play.rectangle")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.glass)
+                    } else if BodyRenderer.isImage(contentType) {
                         ImagePreviewCard(data: data)
                     } else if let document {
                         let preview = document.preview(rows: Self.previewRows)
@@ -527,11 +539,14 @@ private struct BodySection: View {
             }
             .task(id: data) {
                 let contentType = contentType
-                document = await Task.detached(priority: .userInitiated) {
+                let (rive, doc) = await Task.detached(priority: .userInitiated) {
+                    if let rive = RiveDetector.riveData(from: data) { return (Optional(rive), BodyDocument?.none) }
                     let text = BodyRenderer.text(data, contentType: contentType, raw: false)
-                    return BodyDocument(text: text,
-                                        language: SyntaxLanguage.detect(contentType: contentType, text: text))
+                    return (nil, BodyDocument(text: text,
+                                              language: SyntaxLanguage.detect(contentType: contentType, text: text)))
                 }.value
+                riveData = rive
+                document = doc
             }
         } else {
             DetailSection("Body") {
