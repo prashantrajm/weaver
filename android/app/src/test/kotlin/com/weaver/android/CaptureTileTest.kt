@@ -1,0 +1,19 @@
+package com.weaver.android
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class CaptureTileTest {
+    @Test fun firstUseAndRevocationRequireReview() {
+        assertEquals(TileAction.REVIEW, tileAction(Phase.IDLE, false))
+        assertEquals(TileAction.REVIEW, tileAction(Phase.REVOKED, true))
+        assertEquals(TileAction.REVIEW, tileAction(Phase.DENIED, true))
+        assertEquals(TileAction.START, tileAction(Phase.IDLE, true))
+    }
+
+    @Test fun preventsDuplicateActionsWhileChangingState() {
+        assertEquals(TileAction.WAIT, tileAction(Phase.STARTING, true))
+        assertEquals(TileAction.WAIT, tileAction(Phase.STOPPING, true))
+        assertEquals(TileAction.STOP, tileAction(Phase.RUNNING, false))
+    }
+}

@@ -38,6 +38,8 @@ internal fun InspectorScreen(
     dropped: Long,
     start: () -> Unit,
     stop: () -> Unit,
+    review: Boolean,
+    reviewed: () -> Unit,
     onSetup: () -> Unit,
 ) {
     val scroll = rememberLazyListState()
@@ -47,6 +49,15 @@ internal fun InspectorScreen(
     var disclosure by rememberSaveable { mutableStateOf(false) }
     var clearing by rememberSaveable { mutableStateOf(false) }
     val active = phase == Phase.RUNNING || phase == Phase.STARTING || phase == Phase.STOPPING
+    LaunchedEffect(review) {
+        if (review) {
+            if (!active) {
+                clearing = false
+                disclosure = true
+            }
+            reviewed()
+        }
+    }
     if (disclosure || clearing) {
         val dismiss = { disclosure = false; clearing = false }
         AlertDialog(
@@ -173,7 +184,7 @@ internal fun InspectorScreen(
     }
 }
 
-private fun Phase.title() = when (this) {
+internal fun Phase.title() = when (this) {
     Phase.IDLE -> R.string.idle
     Phase.RUNNING -> R.string.capturing
     Phase.STARTING -> R.string.starting

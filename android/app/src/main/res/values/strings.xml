@@ -62,4 +62,8 @@
     <string name="dns_match">DNS hint · %1$s</string>
     <string name="dns_hint">A recent DNS answer linked this name to the IP. The connection may use another name.</string>
     <string name="uid">Android UID</string>
+    <string name="quick_settings">Quick Settings</string>
+    <string name="add_tile">Add Weaver tile</string>
+    <string name="tile_added">Weaver is in Quick Settings.</string>
+    <string name="tile_manual">Open Quick Settings, tap Edit and add Weaver.</string>
 </resources>

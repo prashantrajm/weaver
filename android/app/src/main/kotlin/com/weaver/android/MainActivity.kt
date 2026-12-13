@@ -1,6 +1,9 @@
 package com.weaver.android
 
 import android.Manifest
+import android.app.StatusBarManager
+import android.content.ComponentName
+import android.graphics.drawable.Icon
 import android.content.pm.PackageManager
 import android.net.VpnService
 import androidx.activity.result.contract.ActivityResultContracts
@@ -47,6 +50,33 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
+    private var review by mutableStateOf(false)
+    private var openingTile by mutableStateOf(false)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == REVIEW_CAPTURE) review = true
+    }
+
+    private fun addTile() {
+        if (Build.VERSION.SDK_INT < 33 || openingTile) return
+        openingTile = true
+        getSystemService(StatusBarManager::class.java).requestAddTileService(
+            ComponentName(this, CaptureTileService::class.java),
+            getString(R.string.app_name),
+            Icon.createWithResource(this, R.drawable.weaver_monochrome),
+            mainExecutor,
+        ) { result ->
+            openingTile = false
+            val message = when (result) {
+                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED,
+                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> R.string.tile_added
+                else -> R.string.tile_manual
+            }
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        }
+    }
+
     private val inspector by viewModels<TrafficViewModel> {
         viewModelFactory {
             initializer { TrafficViewModel((application as WeaverApplication).container.live) }
@@ -100,6 +130,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        review = savedInstanceState == null && intent.action == REVIEW_CAPTURE
         if (BuildConfig.DEBUG) StrictMode.enableDefaults()
         val device = getString(R.string.device_info, Build.MODEL, Build.VERSION.RELEASE, Build.VERSION.SDK_INT)
         setContent {
@@ -108,14 +139,15 @@ class MainActivity : ComponentActivity() {
                 val state by inspector.state.collectAsStateWithLifecycle()
                 val phase by capture.phase.collectAsStateWithLifecycle()
                 val dropped by capture.dropped.collectAsStateWithLifecycle()
-                if (setup) {
+                if (setup && !review) {
                     BackHandler { setup = false }
-                    SetupScreen(device, ::openVpnSettings) { setup = false }
+                    SetupScreen(device, ::openVpnSettings, ::addTile) { setup = false }
                 } else {
                     InspectorScreen(
                         state, inspector::update, inspector::select,
                         inspector::clear, inspector::observe, phase, dropped,
                         ::requestCapture, { command(CaptureVpnService.STOP) },
+                        review, { setup = false; review = false },
                     ) { setup = true }
                 }
             }
@@ -132,7 +164,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun SetupScreen(device: String, onReviewVpn: () -> Unit, onBack: () -> Unit) {
+private fun SetupScreen(device: String, onReviewVpn: () -> Unit, addTile: () -> Unit, onBack: () -> Unit) {
     val type = MaterialTheme.typography
     Surface {
         Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
@@ -145,6 +177,13 @@ private fun SetupScreen(device: String, onReviewVpn: () -> Unit, onBack: () -> U
                 }
                 Text(stringResource(R.string.app_name), style = type.displaySmall)
                 Text(stringResource(R.string.preview))
+                HorizontalDivider()
+                Text(stringResource(R.string.quick_settings), style = type.titleMedium)
+                if (Build.VERSION.SDK_INT >= 33) {
+                    Button(onClick = addTile) { Text(stringResource(R.string.add_tile)) }
+                } else {
+                    Text(stringResource(R.string.tile_manual))
+                }
                 HorizontalDivider()
                 Text(stringResource(R.string.device), style = type.titleMedium)
                 Text(device)

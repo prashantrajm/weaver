@@ -44,6 +44,17 @@ class WeaverInspectorTest {
         compose.onNodeWithText("Agree and continue").assertIsDisplayed()
     }
 
+    @Test fun tileReviewIntentDoesNotStartCaptureWithoutConsent() {
+        compose.activityRule.scenario.onActivity {
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                .callActivityOnNewIntent(it, android.content.Intent(REVIEW_CAPTURE))
+        }
+        compose.onNodeWithText("Agree and continue").assertIsDisplayed()
+        compose.activityRule.scenario.onActivity {
+            org.junit.Assert.assertEquals(Phase.IDLE, (it.application as WeaverApplication).container.capture.phase.value)
+        }
+    }
+
     @Test fun clearHistoryRequiresConfirmation() {
         seedHistory()
         compose.onNode(hasSetTextAction()).performTextInput("missing")

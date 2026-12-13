@@ -35,6 +35,7 @@ val buildVpn = tasks.register<Exec>("buildVpn") {
 }
 
 dependencies {
+    implementation(libs.androidx.core)
     implementation(files(vpnAar).builtBy(buildVpn))
     implementation(project(":core:data"))
     testImplementation(libs.coroutines.test)

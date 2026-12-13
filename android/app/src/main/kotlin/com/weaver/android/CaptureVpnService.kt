@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 internal enum class Phase { IDLE, STARTING, RUNNING, STOPPING, REVOKED, DENIED, ERROR }
 
 internal class CaptureStatus {
+    @Volatile var reviewed = false
     val phase = MutableStateFlow(Phase.IDLE)
     val dropped = MutableStateFlow(0L)
 }
@@ -64,6 +65,7 @@ class CaptureVpnService : VpnService() {
                 return START_NOT_STICKY
             }
             foreground()
+            status.reviewed = true
         } catch (_: RuntimeException) {
             status.phase.value = Phase.ERROR
             stopSelf()
@@ -129,6 +131,7 @@ class CaptureVpnService : VpnService() {
     }
 
     override fun onRevoke() {
+        status.reviewed = false
         requestStop(true)
         stopSelf()
     }
