@@ -122,6 +122,11 @@ internal fun InspectorScreen(
                     return@LazyColumn
                 }
                 item {
+                    if (active) Text(
+                        stringResource(R.string.live_window, LIVE_LIMIT),
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                     OutlinedTextField(
                         value = query.search,
                         onValueChange = { update(query.copy(search = it)) },

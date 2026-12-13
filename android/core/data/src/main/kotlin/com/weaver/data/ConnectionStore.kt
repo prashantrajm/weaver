@@ -65,8 +65,8 @@ internal interface Connections {
     @Upsert
     suspend fun write(rows: List<StoredConnection>)
 
-    @Query("SELECT * FROM connections WHERE session = :session ORDER BY startedAtMillis DESC, id DESC")
-    fun observe(session: String): Flow<List<StoredConnection>>
+    @Query("SELECT * FROM connections WHERE session = :session ORDER BY startedAtMillis DESC, id DESC LIMIT :limit")
+    fun observe(session: String, limit: Int): Flow<List<StoredConnection>>
 
     @Query("DELETE FROM connections WHERE session = :session")
     suspend fun clear(session: String)
@@ -89,7 +89,7 @@ class ConnectionStore private constructor(
         )
     }
 
-    fun observe(session: String): Flow<List<Connection>> = db.connections().observe(session)
+    fun observe(session: String, limit: Int = -1): Flow<List<Connection>> = db.connections().observe(session, limit)
         .map { rows -> rows.map(StoredConnection::snapshot) }
         .distinctUntilChanged()
         .flowOn(Dispatchers.Default)

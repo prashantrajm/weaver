@@ -53,6 +53,7 @@
     <string name="vpn_stalled">VPN stalled · Tap Start to retry</string>
     <string name="vpn_error">VPN unavailable · Try again</string>
     <string name="dropped">Dropped updates · %1$d</string>
+    <string name="live_window">Live view shows the latest %1$d. Stop to search all connections.</string>
     <string name="clear_history">Clear history</string>
     <string name="clear_title">Clear connection history?</string>
     <string name="clear_body">This permanently removes saved connections from this device.</string>

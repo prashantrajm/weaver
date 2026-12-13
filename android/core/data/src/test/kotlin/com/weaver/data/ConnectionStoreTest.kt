@@ -61,6 +61,22 @@ class ConnectionStoreTest {
         }
     }
 
+    @Test fun liveWindowBoundsUpdatesWithoutTrimmingHistory() = runBlocking {
+        open().use { store ->
+            repeat(50) { batch ->
+                store.write("day", List(100) { initial.copy(id = 100L * batch + it) })
+            }
+            store.write("day", listOf(initial.copy(bytesReceived = 42)))
+            val recent = store.observe("day", 1000).first()
+            assertEquals((4999L downTo 4000L).toList(), recent.map { it.id })
+        }
+        open().use { store ->
+            val saved = store.observe("day").first()
+            assertEquals(5000, saved.size)
+            assertEquals(42L, saved.single { it.id == 1L }.bytesReceived)
+        }
+    }
+
     @Test fun sessionsIsolateIdsAndClearing() = runBlocking {
         open().use { store ->
             val unknown = initial.copy(owner = null, serverName = null, transport = Transport.UDP)

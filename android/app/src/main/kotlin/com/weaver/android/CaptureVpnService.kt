@@ -25,6 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 
 internal enum class Phase { IDLE, STARTING, RUNNING, STOPPING, REVOKED, DENIED, STALLED, ERROR }
 
@@ -73,9 +74,10 @@ class CaptureVpnService : VpnService() {
         }
         status.phase.value = Phase.STARTING
         status.dropped.value = 0
+        val health = if (BuildConfig.DEBUG) CaptureHealth(applicationContext) else null
         job = scope.launch {
             try {
-                withContext(Dispatchers.IO) { capture() }
+                withContext(Dispatchers.IO) { capture(health) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -84,6 +86,9 @@ class CaptureVpnService : VpnService() {
                 status.phase.value = Phase.ERROR
             } finally {
                 if (status.phase.value !in setOf(Phase.ERROR, Phase.REVOKED, Phase.STALLED)) status.phase.value = Phase.IDLE
+                if (health != null) withContext(NonCancellable + Dispatchers.IO) {
+                    health.sample(status.phase.value, status.dropped.value)
+                }
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
@@ -91,12 +96,12 @@ class CaptureVpnService : VpnService() {
         return START_NOT_STICKY
     }
 
-    private suspend fun capture() {
+    private suspend fun capture(health: CaptureHealth?) {
         container.store.record(LIVE_SESSION) { writer ->
             coroutineScope {
                 val connectivity = getSystemService(ConnectivityManager::class.java)
                 val listener = MetadataListener(
-                    writer, connectivity, { protect(it) },
+                    writer, connectivity, { protect(it) }, health,
                 ) { status.phase.compareAndSet(Phase.STARTING, Phase.RUNNING) }
                 val stack = Engine(listener)
                 engine = stack
@@ -106,7 +111,19 @@ class CaptureVpnService : VpnService() {
                 val guard = launch(start = CoroutineStart.UNDISPATCHED) {
                     try { awaitCancellation() } finally { stack.stop() }
                 }
-                val network = UnderlyingNetwork(stack::networkChanged, stack::resetNames)
+                val network = UnderlyingNetwork({
+                    stack.networkChanged()
+                    health?.networkChanges?.incrementAndGet()
+                }, stack::resetNames)
+                val heartbeat = health?.let {
+                    launch {
+                        status.phase.first { it == Phase.RUNNING }
+                        while (isActive) {
+                            health.sample(status.phase.value, writer.droppedCount.value)
+                            delay(60_000)
+                        }
+                    }
+                }
                 try {
                     connectivity.registerDefaultNetworkCallback(network)
                     val builder = Builder().setSession(getString(R.string.app_name))
@@ -126,7 +143,9 @@ class CaptureVpnService : VpnService() {
                     runCatching { connectivity.unregisterNetworkCallback(network) }
                     engine = null
                     guard.cancel()
+                    heartbeat?.cancel()
                     drops.cancel()
+                    status.dropped.value = writer.droppedCount.value
                 }
             }
         }
@@ -178,6 +197,7 @@ internal class MetadataListener(
     private val writer: CaptureWriter,
     private val connectivity: ConnectivityManager,
     private val protectSocket: (Int) -> Boolean,
+    private val health: CaptureHealth? = null,
     private val onReady: () -> Unit,
 ) : Listener {
     private data class Active(val row: Connection, val started: Long)
@@ -200,12 +220,14 @@ internal class MetadataListener(
             local, remote, System.currentTimeMillis(), owner = uid.takeIf { it >= 0 }?.let { Owner(it) },
             dnsName = dnsHint.ifBlank { null },
         )
+        health?.open(uid >= 0, dnsHint.isNotBlank())
         active[id] = Active(row, SystemClock.elapsedRealtime())
         writer.offer(row)
     }
 
     override fun progress(id: Long, sent: Long, received: Long, closed: Boolean, failed: Boolean) {
         val flow = (if (closed) active.remove(id) else active[id]) ?: return
+        if (closed) health?.close(':' in flow.row.remote.address, received, failed)
         writer.offer(flow.row.copy(
             bytesSent = sent,
             bytesReceived = received,
