@@ -25,8 +25,7 @@ class TrafficViewModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         model = TrafficViewModel(object : InspectorSession {
             override val records = rows
-            override suspend fun loadSamples() { rows.value = sampleConnections }
-            override suspend fun clearSamples() { rows.value = emptyList() }
+            override suspend fun clear() { rows.value = emptyList() }
         })
     }
 

@@ -1,5 +1,9 @@
 package com.weaver.android
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.VpnService
+import androidx.activity.result.contract.ActivityResultContracts
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
@@ -45,7 +49,51 @@ import androidx.compose.ui.unit.dp
 class MainActivity : ComponentActivity() {
     private val inspector by viewModels<TrafficViewModel> {
         viewModelFactory {
-            initializer { TrafficViewModel((application as WeaverApplication).container.demo) }
+            initializer { TrafficViewModel((application as WeaverApplication).container.live) }
+        }
+    }
+
+    private val capture get() = (application as WeaverApplication).container.capture
+
+    private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        command(CaptureVpnService.START)
+    }
+
+    private val consent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (it.resultCode == RESULT_OK) requestNotifications()
+        else capture.phase.value = Phase.DENIED
+    }
+
+    private fun requestNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            command(CaptureVpnService.START)
+        }
+    }
+
+    private fun requestCapture() {
+        try {
+            val prompt = VpnService.prepare(this)
+            if (prompt == null) requestNotifications() else consent.launch(prompt)
+        } catch (_: RuntimeException) {
+            capture.phase.value = Phase.ERROR
+        }
+    }
+
+    private fun command(action: String) {
+        try {
+            val intent = Intent(this, CaptureVpnService::class.java).setAction(action)
+            if (action == CaptureVpnService.START) {
+                capture.phase.value = Phase.STARTING
+                startForegroundService(intent)
+            } else {
+                startService(intent)
+            }
+        } catch (_: RuntimeException) {
+            capture.phase.value = Phase.ERROR
         }
     }
 
@@ -58,13 +106,16 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
                 var setup by rememberSaveable { mutableStateOf(false) }
                 val state by inspector.state.collectAsStateWithLifecycle()
+                val phase by capture.phase.collectAsStateWithLifecycle()
+                val dropped by capture.dropped.collectAsStateWithLifecycle()
                 if (setup) {
                     BackHandler { setup = false }
                     SetupScreen(device, ::openVpnSettings) { setup = false }
                 } else {
                     InspectorScreen(
                         state, inspector::update, inspector::select,
-                        inspector::toggleSamples, inspector::observe,
+                        inspector::clear, inspector::observe, phase, dropped,
+                        ::requestCapture, { command(CaptureVpnService.STOP) },
                     ) { setup = true }
                 }
             }
@@ -93,7 +144,6 @@ private fun SetupScreen(device: String, onReviewVpn: () -> Unit, onBack: () -> U
                     Text(stringResource(R.string.back))
                 }
                 Text(stringResource(R.string.app_name), style = type.displaySmall)
-                Text(stringResource(R.string.idle), style = type.titleMedium, color = MaterialTheme.colorScheme.primary)
                 Text(stringResource(R.string.preview))
                 HorizontalDivider()
                 Text(stringResource(R.string.device), style = type.titleMedium)

@@ -9,7 +9,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import org.junit.Before
+import com.weaver.data.record
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,33 +26,45 @@ class WeaverInspectorTest {
         compose.waitUntil(5000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
     }
 
-    @Before fun loadSession() {
-        awaitText("Load samples")
-        compose.onNodeWithText("Load samples").performClick()
-        awaitText("Sample data · Capture off")
+    private fun seedHistory() {
+        val app = compose.activity.application as WeaverApplication
+        runBlocking {
+            app.container.store.record(LIVE_SESSION) { writer -> sampleConnections.forEach { writer.offer(it) } }
+        }
+        awaitText("example.weather")
     }
 
-    @Test fun clearAndRestoreSamples() {
+    @Test fun idleStartsEmptyAndRefusalLeavesCaptureOff() {
+        awaitText("No saved connections")
+        compose.onNodeWithText("Start").performClick()
+        compose.onNodeWithText("Start a local VPN?").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Capture off").assertIsDisplayed()
+        compose.onNodeWithText("Start").performClick()
+        compose.onNodeWithText("Agree and continue").assertIsDisplayed()
+    }
+
+    @Test fun clearHistoryRequiresConfirmation() {
+        seedHistory()
         compose.onNode(hasSetTextAction()).performTextInput("missing")
-        compose.onNodeWithText("Clear samples").performScrollTo().performClick()
-        awaitText("Load samples")
+        compose.onNodeWithText("Clear history").performScrollTo().performClick()
+        compose.onNodeWithText("Clear").performClick()
+        awaitText("No saved connections")
         compose.onNodeWithText("No saved connections").assertIsDisplayed()
-        compose.onNodeWithText("Load samples").performClick()
-        awaitText("example.weather")
-        compose.onNodeWithText("example.weather").assertIsDisplayed()
     }
 
     @Test fun setupKeepsSearchAndMakesCaptureStatusExplicit() {
+        seedHistory()
         compose.onNode(hasSetTextAction()).performTextInput("reader")
         compose.onNodeWithText("Setup").performClick()
-        compose.onNodeWithText("Capture unavailable").assertIsDisplayed()
+        compose.onNodeWithText("Review VPN settings").assertIsDisplayed()
         compose.onNodeWithText("Back to traffic").performClick()
         compose.onNodeWithText("reader").assertIsDisplayed()
         compose.onNodeWithText("example.reader").assertIsDisplayed()
     }
 
     @Test fun inspectSampleAndReturnToSearch() {
-        compose.onNodeWithText("Sample data · Capture off").assertIsDisplayed()
+        seedHistory()
         compose.onNodeWithText("By domain").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("forecast")
         compose.onNodeWithText("example.weather").performClick()

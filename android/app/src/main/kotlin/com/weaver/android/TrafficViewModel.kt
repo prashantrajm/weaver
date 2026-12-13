@@ -55,13 +55,12 @@ internal class TrafficViewModel(private val session: InspectorSession) : ViewMod
         }
     }
 
-    fun toggleSamples() {
-        if (state.value.loading) return
-        val clear = state.value.hasRecords
+    fun clear() {
+        if (state.value.loading || !state.value.hasRecords) return
         mutableState.value = TrafficState()
         viewModelScope.launch {
             try {
-                if (clear) session.clearSamples() else session.loadSamples()
+                session.clear()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

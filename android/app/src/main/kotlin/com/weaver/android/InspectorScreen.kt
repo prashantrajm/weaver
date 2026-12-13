@@ -11,6 +11,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -28,32 +32,62 @@ internal fun InspectorScreen(
     state: TrafficState,
     update: (TrafficQuery) -> Unit,
     select: (TrafficRow?) -> Unit,
-    toggleSamples: () -> Unit,
+    clear: () -> Unit,
     retry: () -> Unit,
+    phase: Phase,
+    dropped: Long,
+    start: () -> Unit,
+    stop: () -> Unit,
     onSetup: () -> Unit,
 ) {
     val scroll = rememberLazyListState()
     val query = state.query
     LaunchedEffect(query) { scroll.scrollToItem(0) }
     BackHandler(enabled = state.selected != null) { select(null) }
+    var disclosure by rememberSaveable { mutableStateOf(false) }
+    var clearing by rememberSaveable { mutableStateOf(false) }
+    val active = phase == Phase.RUNNING || phase == Phase.STARTING || phase == Phase.STOPPING
+    if (disclosure || clearing) {
+        val dismiss = { disclosure = false; clearing = false }
+        AlertDialog(
+            onDismissRequest = dismiss,
+            title = { Text(stringResource(if (clearing) R.string.clear_title else R.string.consent_title)) },
+            text = {
+                Text(stringResource(if (clearing) R.string.clear_body else R.string.consent_body),
+                    Modifier.verticalScroll(rememberScrollState()))
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (clearing) clear() else start()
+                    dismiss()
+                }) { Text(stringResource(if (clearing) R.string.clear else R.string.agree)) }
+            },
+            dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(android.R.string.cancel)) } },
+        )
+    }
     Surface {
-        Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             val content = Modifier.widthIn(max = 720.dp).fillMaxSize()
+            Row(Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.traffic), style = MaterialTheme.typography.headlineMedium)
+                    Text(stringResource(phase.title()), style = MaterialTheme.typography.labelLarge,
+                        color = if (phase == Phase.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                }
+                if (!active) TextButton(onClick = onSetup) { Text(stringResource(R.string.setup)) }
+                Button(
+                    enabled = phase != Phase.STOPPING,
+                    onClick = { if (active) stop() else disclosure = true },
+                ) { Text(stringResource(if (active) R.string.stop else R.string.start)) }
+            }
+            if (dropped > 0) Text(stringResource(R.string.dropped, dropped), color = MaterialTheme.colorScheme.error)
+            HorizontalDivider()
             if (state.selected != null) {
                 ConnectionDetail(state.selected, content) { select(null) }
-                return@Box
+                return@Column
             }
             LazyColumn(state = scroll, modifier = content, contentPadding = PaddingValues(vertical = 12.dp)) {
-                item {
-                    Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.traffic), style = MaterialTheme.typography.headlineLarge)
-                            if (state.hasRecords) SampleNotice()
-                            else Text(stringResource(R.string.idle), style = MaterialTheme.typography.labelLarge)
-                        }
-                        TextButton(onClick = onSetup) { Text(stringResource(R.string.setup)) }
-                    }
-                }
                 if (state.loading || state.storageError || !state.hasRecords) {
                     item {
                         Column(
@@ -68,9 +102,8 @@ internal fun InspectorScreen(
                                     Button(onClick = retry) { Text(stringResource(R.string.retry)) }
                                 }
                                 else -> {
-                                    Text(stringResource(R.string.no_records), style = MaterialTheme.typography.titleMedium)
-                                    Text(stringResource(R.string.sample_info))
-                                    Button(onClick = toggleSamples) { Text(stringResource(R.string.load_samples)) }
+                                    Text(stringResource(if (active) R.string.waiting else R.string.no_records), style = MaterialTheme.typography.titleMedium)
+                                    Text(stringResource(if (active) R.string.waiting_info else R.string.capture_info))
                                 }
                             }
                         }
@@ -127,9 +160,9 @@ internal fun InspectorScreen(
                         HorizontalDivider()
                     }
                 }
-                item {
-                    TextButton(onClick = toggleSamples, modifier = Modifier.padding(horizontal = 12.dp)) {
-                        Text(stringResource(R.string.clear_samples))
+                if (!active) item {
+                    TextButton(onClick = { clearing = true }, modifier = Modifier.padding(horizontal = 12.dp)) {
+                        Text(stringResource(R.string.clear_history))
                     }
                 }
             }
@@ -137,10 +170,14 @@ internal fun InspectorScreen(
     }
 }
 
-@Composable
-private fun SampleNotice() {
-    Text(stringResource(R.string.sample), style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary)
+private fun Phase.title() = when (this) {
+    Phase.IDLE -> R.string.idle
+    Phase.RUNNING -> R.string.capturing
+    Phase.STARTING -> R.string.starting
+    Phase.STOPPING -> R.string.stopping
+    Phase.REVOKED -> R.string.revoked
+    Phase.DENIED -> R.string.denied
+    Phase.ERROR -> R.string.vpn_error
 }
 
 @Composable
@@ -148,7 +185,6 @@ private fun ConnectionDetail(row: TrafficRow, modifier: Modifier, back: () -> Un
     Column(modifier.verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TextButton(onClick = back) { Text(stringResource(R.string.back)) }
-        SampleNotice()
         SelectionContainer {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(row.domain, style = MaterialTheme.typography.headlineMedium)

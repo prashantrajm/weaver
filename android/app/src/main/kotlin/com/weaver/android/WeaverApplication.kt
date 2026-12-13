@@ -2,7 +2,6 @@ package com.weaver.android
 
 import android.app.Application
 import com.weaver.data.ConnectionStore
-import com.weaver.data.record
 import com.weaver.model.Connection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -17,8 +16,7 @@ class WeaverApplication : Application() {
 
 internal interface InspectorSession {
     val records: Flow<List<Connection>>
-    suspend fun loadSamples()
-    suspend fun clearSamples()
+    suspend fun clear()
 }
 
 internal class AppContainer(application: Application) {
@@ -26,17 +24,9 @@ internal class AppContainer(application: Application) {
 
     val capture = CaptureStatus()
 
-    // Keep demo records separate from every user session, including when clearing.
-    val demo = object : InspectorSession {
-        private val session = "demo"
-        override val records = flow { emitAll(store.observe(session)) }.flowOn(Dispatchers.IO)
+    val live = object : InspectorSession {
+        override val records = flow { emitAll(store.observe(LIVE_SESSION)) }.flowOn(Dispatchers.IO)
 
-        override suspend fun loadSamples() = withContext(Dispatchers.IO) {
-            store.record(session) { writer ->
-                sampleConnections.forEach { check(writer.offer(it)) }
-            }
-        }
-
-        override suspend fun clearSamples() = withContext(Dispatchers.IO) { store.clear(session) }
+        override suspend fun clear() = withContext(Dispatchers.IO) { store.clear(LIVE_SESSION) }
     }
 }

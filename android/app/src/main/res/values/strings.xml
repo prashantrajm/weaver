@@ -1,7 +1,5 @@
 <resources>
     <string name="app_name">Weaver</string>
-    <string name="idle">Capture unavailable</string>
-    <string name="preview">This preview checks your Android setup. It cannot start a VPN or read traffic.</string>
     <string name="device">Device</string>
     <string name="device_info">%1$s · Android %2$s (API %3$d)</string>
     <string name="vpn_title">Before you use a local VPN</string>
@@ -11,8 +9,6 @@
     <string name="back">Back to traffic</string>
     <string name="setup">Setup</string>
     <string name="traffic">Traffic</string>
-    <string name="sample">Sample data · Capture off</string>
-    <string name="search">Search app, host or IP</string>
     <string name="clear_filters">Reset filters</string>
     <string name="no_results">No matching connections</string>
     <string name="by_app">By app</string>
@@ -37,9 +33,6 @@
     <string name="received">Received</string>
     <string name="unavailable">Unavailable</string>
     <string name="no_records">No saved connections</string>
-    <string name="sample_info">Explore five sample connections stored on this device. You can clear them at any time.</string>
-    <string name="load_samples">Load samples</string>
-    <string name="clear_samples">Clear samples</string>
     <string name="storage_error">Could not access saved connections.</string>
     <string name="retry">Retry</string>
     <string name="channel">Local VPN</string>
@@ -48,4 +41,22 @@
     <string name="capturing">Capturing connections</string>
     <string name="stop">Stop</string>
     <string name="vpn_notice">Local VPN active · Connection metadata only</string>
+    <string name="search">Search app, UID or IP</string>
+    <string name="idle">Capture off</string>
+    <string name="preview">Weaver records TCP and UDP connection metadata on this device. It leaves traffic encrypted and does not save message contents. IP addresses may serve multiple domains.</string>
+    <string name="start">Start</string>
+    <string name="capture_info">Tap Start, then use another app to see its connections here.</string>
+    <string name="waiting">Waiting for connections</string>
+    <string name="waiting_info">Open another app or refresh a web page. Weaver will keep running in the background.</string>
+    <string name="denied">VPN permission declined</string>
+    <string name="revoked">VPN stopped by Android</string>
+    <string name="vpn_error">VPN unavailable · Try again</string>
+    <string name="dropped">Dropped updates · %1$d</string>
+    <string name="clear_history">Clear history</string>
+    <string name="clear_title">Clear connection history?</string>
+    <string name="clear_body">This permanently removes saved connections from this device.</string>
+    <string name="clear">Clear</string>
+    <string name="consent_title">Start a local VPN?</string>
+    <string name="consent_body">Weaver uses Android’s VPN to show which apps connect to the internet. This can replace another VPN and continues in the background until you stop it.\n\nWeaver saves app identifiers, IP addresses, ports, timing and byte counts on this device. These records can reveal services you use. You can clear them after stopping.\n\nWeaver forwards traffic to its original destinations. It does not decrypt HTTPS, store message contents or upload connection records.</string>
+    <string name="agree">Agree and continue</string>
 </resources>
