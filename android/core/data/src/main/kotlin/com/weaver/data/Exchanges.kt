@@ -58,6 +58,12 @@ internal interface Exchanges {
     """)
     fun search(session: String, expression: String): Flow<List<StoredExchange>>
 
+    @Query("SELECT * FROM exchanges WHERE session = :session AND id > :after ORDER BY id LIMIT 32")
+    suspend fun page(session: String, after: Long): List<StoredExchange>
+
+    @Query("SELECT * FROM exchanges WHERE session = :session AND id = :id")
+    suspend fun one(session: String, id: Long): StoredExchange?
+
     @Query("DELETE FROM exchanges WHERE session = :session")
     suspend fun clear(session: String)
 }

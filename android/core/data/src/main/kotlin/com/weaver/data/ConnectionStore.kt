@@ -108,6 +108,18 @@ class ConnectionStore private constructor(
             .distinctUntilChanged()
             .flowOn(Dispatchers.Default)
 
+    suspend fun exchange(session: String, id: Long) = db.exchanges().one(session, id)?.snapshot()
+
+    suspend fun forEachExchange(session: String, visit: (Exchange) -> Unit) = whileIdle {
+        var after = Long.MIN_VALUE
+        while (true) {
+            val page = db.exchanges().page(session, after)
+            if (page.isEmpty()) break
+            page.forEach { visit(it.snapshot()) }
+            after = page.last().id
+        }
+    }
+
     fun search(session: String, input: String): Flow<List<Exchange>> {
         val expression = searchExpression(input)
         if (expression.isEmpty()) return kotlinx.coroutines.flow.flowOf(emptyList())
