@@ -110,7 +110,8 @@ class CaptureVpnService : VpnService() {
     }
 
     private suspend fun capture(health: CaptureHealth?) {
-        container.store.record(LIVE_SESSION, com.weaver.data.Retention()) { writer ->
+        val preferences = container.settings.state.value
+        container.store.record(LIVE_SESSION, preferences.retention) { writer ->
             coroutineScope {
                 val connectivity = getSystemService(ConnectivityManager::class.java)
                 val listener = MetadataListener(
@@ -118,6 +119,7 @@ class CaptureVpnService : VpnService() {
                     container.passthrough, packageLookup(), container.appTrust(),
                 ) { status.phase.compareAndSet(Phase.STARTING, Phase.RUNNING) }
                 val stack = Engine(listener)
+                stack.setAllowQUIC(!preferences.blockQuic)
                 engine = stack
                 listener.decrypt = stack.enableInterception(container.decryption.enabled.value, container.authority)
                 status.decrypting.value = listener.decrypt

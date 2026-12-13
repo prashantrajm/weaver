@@ -124,6 +124,20 @@ func TestQUICIsAbsorbedAsOneLabelledFlowOnlyWhileDecrypting(t *testing.T) {
 		t.Fatalf("label %d", rec.label())
 	}
 
+	engine.SetAllowQUIC(true)
+	var allowed atomic.Bool
+	engine.connect = func(string, string) (net.Conn, error) {
+		allowed.Store(true)
+		return nil, net.ErrClosed
+	}
+	client, server := net.Pipe()
+	defer client.Close()
+	engine.accept(udpTuple(443), server, true)
+	engine.jobs.Wait()
+	if !allowed.Load() {
+		t.Fatal("explicitly allowed QUIC was blocked")
+	}
+
 	// Without interception QUIC is forwarded as before.
 	plain := NewEngine(rec)
 	defer plain.Stop()

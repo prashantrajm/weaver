@@ -439,7 +439,9 @@ func (s *session) serveHTTP1(client, upstream net.Conn, scheme string) error {
 			}
 			break
 		}
-		stripH3(resp.Header)
+		if !s.e.allowQUIC.Load() {
+			stripH3(resp.Header)
+		}
 		s.response(exchange, resp)
 		if resp.StatusCode == http.StatusSwitchingProtocols {
 			if err := resp.Write(client); err != nil {
@@ -509,7 +511,9 @@ func (s *session) serveHTTP2(client, upstream net.Conn) error {
 				return
 			}
 			defer resp.Body.Close()
-			stripH3(resp.Header)
+			if !s.e.allowQUIC.Load() {
+				stripH3(resp.Header)
+			}
 			s.response(exchange, resp)
 			for k, vv := range resp.Header {
 				w.Header()[k] = vv

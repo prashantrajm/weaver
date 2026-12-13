@@ -58,6 +58,7 @@ type Engine struct {
 	started    atomic.Bool
 	stalled    atomic.Bool
 	mitm       atomic.Pointer[interceptor]
+	allowQUIC  atomic.Bool
 	exchanges  atomic.Int64
 }
 
@@ -86,6 +87,9 @@ func (e *Engine) NetworkChanged() {
 	e.cancelUDP()
 	e.udpContext, e.cancelUDP = context.WithCancel(e.ctx)
 }
+
+// SetAllowQUIC lets clients retain HTTP/3 while inspection is enabled.
+func (e *Engine) SetAllowQUIC(allow bool) { e.allowQUIC.Store(allow) }
 
 func (e *Engine) Stalled() bool { return e.stalled.Load() }
 
@@ -275,7 +279,7 @@ func (e *Engine) accept(tuple stack.TransportEndpointID, local net.Conn, datagra
 		if ctx.Err() != nil || !dst.Addr().IsGlobalUnicast() || dst.Port() == 0 {
 			return
 		}
-		if e.mitm.Load() != nil && datagram && dst.Port() == 443 {
+		if e.mitm.Load() != nil && !e.allowQUIC.Load() && datagram && dst.Port() == 443 {
 			e.listener.Classified(id, "", "", LabelQUICBlocked)
 			failed = false
 			blackhole(ctx, local, &stats, quicIdle)
@@ -295,7 +299,7 @@ func (e *Engine) accept(tuple stack.TransportEndpointID, local net.Conn, datagra
 		defer remote.Close()
 		if datagram && dst.Port() == 53 {
 			dns := &dnsConn{Conn: remote, names: names}
-			if e.mitm.Load() != nil {
+			if e.mitm.Load() != nil && !e.allowQUIC.Load() {
 				dns.reply = local.Write
 			}
 			remote = dns

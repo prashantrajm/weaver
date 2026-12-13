@@ -150,7 +150,15 @@ class MainActivity : ComponentActivity() {
         if (BuildConfig.DEBUG) StrictMode.enableDefaults()
         val device = getString(R.string.device_info, Build.MODEL, Build.VERSION.RELEASE, Build.VERSION.SDK_INT)
         setContent {
-            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+            val container = (application as WeaverApplication).container
+            val preferences by container.settings.state.collectAsStateWithLifecycle()
+            val dark = when (preferences.appearance) {
+                Appearance.System -> isSystemInDarkTheme()
+                Appearance.Light -> false
+                Appearance.Dark -> true
+            }
+            MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
+                var settings by rememberSaveable { mutableStateOf(false) }
                 var showApps by rememberSaveable { mutableStateOf(false) }
                 var setup by rememberSaveable { mutableStateOf(false) }
                 val state by inspector.state.collectAsStateWithLifecycle()
@@ -164,13 +172,17 @@ class MainActivity : ComponentActivity() {
                 } else if (setup && !review) {
                     BackHandler { setup = false }
                     SetupScreen(device, ::openVpnSettings, ::openSecuritySettings, ::addTile) { setup = false }
+                } else if (settings && !review) {
+                    BackHandler { settings = false }
+                    SettingsScreen(container, preferences, phase, state.selected, { showApps = true },
+                        { setup = true }, ::openSecuritySettings) { settings = false }
                 } else {
                     InspectorScreen(
                         state, inspector::update, inspector::select,
                         inspector::clear, inspector::observe, phase, dropped,
                         ::requestCapture, { command(CaptureVpnService.STOP) },
-                        review, { setup = false; showApps = false; review = false },
-                        onApps = { showApps = true }, onSettings = { setup = true },
+                        review, { setup = false; showApps = false; settings = false; review = false },
+                        onApps = { showApps = true }, onSettings = { settings = true },
                         decrypt = decrypt, loadBody = inspector::body, loadMessages = inspector::messages,
                     ) { setup = true }
                 }

@@ -60,6 +60,20 @@ class WeaverInspectorTest {
         awaitText("example.weather")
     }
 
+    @Test fun settingsApplyRetentionOnlyAfterConfirmationAndPersistTheme() {
+        compose.onNodeWithText("More").performClick()
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("Dark").performClick()
+        org.junit.Assert.assertEquals(Appearance.Dark, InspectorSettings(compose.activity).state.value.appearance)
+        compose.onNodeWithText("1 day").performScrollTo().performClick()
+        compose.onNodeWithText("Cancel").performClick()
+        org.junit.Assert.assertEquals(7, container.settings.state.value.days)
+        compose.onNodeWithText("1 day").performScrollTo().performClick()
+        compose.onNodeWithText("Apply").performClick()
+        compose.waitUntil(5000) { container.settings.state.value.days == 1 }
+        org.junit.Assert.assertEquals(1, InspectorSettings(compose.activity).state.value.days)
+    }
+
     @Test fun appScopeAffectsOnlySelectedPackageAndResetsOnlyItsRules() {
         seedHistory()
         val policy = container.passthrough

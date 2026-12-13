@@ -37,6 +37,7 @@ internal const val LIVE_LIMIT = 1000
 internal class AppContainer(application: Application) {
     val store by lazy { ConnectionStore.open(application) }
 
+    val settings = InspectorSettings(application)
     val capture = CaptureStatus()
 
     val certificateFile = application.noBackupFilesDir.resolve("public.der")
