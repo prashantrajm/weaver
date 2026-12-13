@@ -1,0 +1,214 @@
+// Package bridge runs a device-local IP stack. Only connection metadata crosses
+// the Android boundary. No proxy port is exposed and TLS stays end-to-end.
+package bridge
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"sync"
+	"sync/atomic"
+	"syscall"
+
+	"gvisor.dev/gvisor/pkg/buffer"
+	"gvisor.dev/gvisor/pkg/tcpip"
+	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
+	"gvisor.dev/gvisor/pkg/tcpip/header"
+	"gvisor.dev/gvisor/pkg/tcpip/link/channel"
+	"gvisor.dev/gvisor/pkg/tcpip/network/ipv4"
+	"gvisor.dev/gvisor/pkg/tcpip/network/ipv6"
+	"gvisor.dev/gvisor/pkg/tcpip/stack"
+	"gvisor.dev/gvisor/pkg/tcpip/transport/tcp"
+	"gvisor.dev/gvisor/pkg/tcpip/transport/udp"
+	"gvisor.dev/gvisor/pkg/waiter"
+)
+
+type Listener interface {
+	Protect(fd int) bool
+	Ready()
+	Opened(id int64, protocol int, source string, sourcePort int, destination string, destinationPort int)
+	Progress(id, sent, received int64, closed, failed bool)
+}
+
+type Engine struct {
+	ctx      context.Context
+	cancel   context.CancelFunc
+	listener Listener
+	connect  func(string, string) (net.Conn, error)
+	next     atomic.Int64
+	mu       sync.Mutex
+	jobs     sync.WaitGroup
+	started  atomic.Bool
+}
+
+func NewEngine(listener Listener) *Engine {
+	ctx, cancel := context.WithCancel(context.Background())
+	engine := &Engine{ctx: ctx, cancel: cancel, listener: listener}
+	engine.connect = engine.dial
+	return engine
+}
+
+func (e *Engine) Stop() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.cancel()
+}
+
+// Run borrows a non-blocking Android TUN descriptor until it returns.
+func (e *Engine) Run(fd int) error {
+	if !e.started.CompareAndSwap(false, true) {
+		return errors.New("engine already used")
+	}
+	dup, err := syscall.Dup(fd)
+	if err != nil {
+		return err
+	}
+	syscall.CloseOnExec(dup)
+	if err = syscall.SetNonblock(dup, true); err != nil {
+		syscall.Close(dup)
+		return err
+	}
+	file := os.NewFile(uintptr(dup), "weaver-tun")
+	defer file.Close()
+	link := channel.New(512, 1500, "")
+	defer link.Close()
+	s := stack.New(stack.Options{
+		NetworkProtocols:   []stack.NetworkProtocolFactory{ipv4.NewProtocol, ipv6.NewProtocol},
+		TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol},
+	})
+	defer s.Destroy()
+	if err := s.CreateNIC(1, link); err != nil {
+		return errors.New(err.String())
+	}
+	if err := s.SetPromiscuousMode(1, true); err != nil {
+		return errors.New(err.String())
+	}
+	if err := s.SetSpoofing(1, true); err != nil {
+		return errors.New(err.String())
+	}
+	s.SetRouteTable([]tcpip.Route{
+		{Destination: header.IPv4EmptySubnet, NIC: 1},
+		{Destination: header.IPv6EmptySubnet, NIC: 1},
+	})
+	tf := tcp.NewForwarder(s, 0, 256, func(req *tcp.ForwarderRequest) {
+		id := req.ID()
+		var q waiter.Queue
+		ep, err := req.CreateEndpoint(&q)
+		req.Complete(err != nil)
+		if err == nil {
+			e.accept(id, gonet.NewTCPConn(&q, ep), false)
+		}
+	})
+	uf := udp.NewForwarder(s, func(req *udp.ForwarderRequest) bool {
+		var q waiter.Queue
+		ep, err := req.CreateEndpoint(&q)
+		if err != nil {
+			return false
+		}
+		e.accept(req.ID(), gonet.NewUDPConn(&q, ep), true)
+		return true
+	})
+	s.SetTransportProtocolHandler(tcp.ProtocolNumber, tf.HandlePacket)
+	s.SetTransportProtocolHandler(udp.ProtocolNumber, uf.HandlePacket)
+	result := make(chan error, 2)
+	go func() { result <- ingress(file, link) }()
+	go func() { result <- egress(e.ctx, file, link) }()
+	if e.ctx.Err() == nil {
+		e.listener.Ready()
+	}
+	var failure error
+	pending := 2
+	select {
+	case <-e.ctx.Done():
+	case err := <-result:
+		failure = fmt.Errorf("tunnel stopped: %w", err)
+		pending--
+	}
+	e.Stop()
+	file.Close()
+	for ; pending > 0; pending-- {
+		<-result
+	}
+	e.jobs.Wait()
+	return failure
+}
+
+func ingress(file *os.File, link *channel.Endpoint) error {
+	data := make([]byte, 65535)
+	for {
+		n, err := file.Read(data)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			continue
+		}
+		var proto tcpip.NetworkProtocolNumber
+		switch data[0] >> 4 {
+		case 4:
+			proto = ipv4.ProtocolNumber
+		case 6:
+			proto = ipv6.ProtocolNumber
+		default:
+			continue
+		}
+		p := stack.NewPacketBuffer(stack.PacketBufferOptions{Payload: buffer.MakeWithData(data[:n])})
+		link.InjectInbound(proto, p)
+		p.DecRef()
+	}
+}
+
+func egress(ctx context.Context, file *os.File, link *channel.Endpoint) error {
+	for {
+		p := link.ReadContext(ctx)
+		if p == nil {
+			return ctx.Err()
+		}
+		view := p.ToView()
+		p.DecRef()
+		_, err := file.Write(view.AsSlice())
+		view.Release()
+		if err != nil {
+			return err
+		}
+	}
+}
+
+func (e *Engine) accept(tuple stack.TransportEndpointID, local net.Conn, datagram bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.ctx.Err() != nil {
+		local.Close()
+		return
+	}
+	e.jobs.Add(1)
+	go func() {
+		defer e.jobs.Done()
+		defer local.Close()
+		network, protocol := "tcp", 6
+		if datagram {
+			network, protocol = "udp", 17
+		}
+		id := e.next.Add(1)
+		src, dst := tuple.Remote, tuple.Local
+		e.listener.Opened(id, protocol, src.Addr().String(), int(src.Port()), dst.Addr().String(), int(dst.Port()))
+		stats := counters{}
+		failed := true
+		defer func() {
+			e.listener.Progress(id, stats.sent.Load(), stats.received.Load(), true, failed && e.ctx.Err() == nil)
+		}()
+		if !dst.Addr().IsGlobalUnicast() || dst.Port() == 0 {
+			return
+		}
+		remote, err := e.connect(network, dst.String())
+		if err != nil {
+			return
+		}
+		defer remote.Close()
+		failed = relay(e.ctx, local, remote, datagram, &stats, func() {
+			e.listener.Progress(id, stats.sent.Load(), stats.received.Load(), false, false)
+		}) != nil
+	}()
+}

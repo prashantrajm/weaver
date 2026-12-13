@@ -25,7 +25,17 @@ android {
     }
 }
 
+val vpnAar = layout.buildDirectory.file("generated/vpn/weaver.aar")
+val buildVpn by tasks.registering(Exec::class) {
+    val source = rootProject.layout.projectDirectory.dir("engine/tun")
+    inputs.dir(source)
+    outputs.file(vpnAar)
+    environment("ANDROID_HOME", androidComponents.sdkComponents.sdkDirectory.get().asFile.absolutePath)
+    commandLine("bash", source.file("build.sh").asFile.absolutePath, vpnAar.get().asFile.absolutePath)
+}
+
 dependencies {
+    implementation(files(vpnAar).builtBy(buildVpn))
     implementation(project(":core:data"))
     testImplementation(libs.coroutines.test)
     implementation(project(":core:model"))
