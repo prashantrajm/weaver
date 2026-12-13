@@ -27,6 +27,12 @@ internal fun SettingsScreen(
     container: AppContainer, settings: Preferences, phase: Phase, selected: TrafficRow?,
     apps: () -> Unit, setup: () -> Unit, security: () -> Unit, back: () -> Unit,
 ) {
+    var helper by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (helper) {
+        androidx.activity.compose.BackHandler { helper = false }
+        DeveloperHelper { helper = false }
+        return
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -96,6 +102,7 @@ internal fun SettingsScreen(
             } ?: Text("Select a connection in Traffic before opening Settings to clear its app or domain.")
             TextButton({ clear = HistoryScope.All }, enabled = idle) { Text("Clear all history") }
             HorizontalDivider()
+            OutlinedButton({ helper = true }) { Text("Developer helper") }
             Text("Privacy and certificates", style = MaterialTheme.typography.titleMedium)
             Text("Capture history stays on this device until you copy, share or export it. Most apps trust only system certificates.")
             Text("To remove Weaver’s CA, stop capture. In system Settings open Security › Encryption and credentials › User credentials. Select the Weaver certificate and remove it. Menu names vary. Delete the exported certificate from Downloads separately.")
