@@ -54,4 +54,18 @@ class ExchangesTest {
         assertEquals(BodyPreview.Binary(4000), bodyPreview(null, null, 4000))
         assertEquals(BodyPreview.Binary(3), bodyPreview(byteArrayOf(0xff.toByte(), 0xfe.toByte(), 0x01), null, 3))
     }
+
+    @Test fun headerPairsKeepOrderAndPseudoHeaders() {
+        assertEquals(
+            listOf(":path" to "/a?b=1", "Accept" to "*/*", "X-Empty" to "", "" to "folded"),
+            headerPairs(":path: /a?b=1\nAccept: */*\n\nX-Empty:\nfolded\n"),
+        )
+        assertEquals(emptyList<Pair<String, String>>(), headerPairs(null))
+    }
+
+    @Test fun urlHostIsLowerCaseAndBracketFree() {
+        assertEquals("api.example", urlHost("https://API.Example/x"))
+        assertEquals("2001:db8::1", urlHost("https://[2001:db8::1]:8443/"))
+        assertEquals(null, urlHost("not a url"))
+    }
 }

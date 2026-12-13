@@ -22,19 +22,27 @@ data class ExchangeRow(
     val requestBytes: Long,
     val responseBytes: Long,
     val complete: Boolean,
+    val startedAtMillis: Long = 0,
 )
 
-fun Exchange.toRow(): ExchangeRow {
-    val path = try {
-        URI(url).let { uri -> (uri.rawPath?.ifEmpty { "/" } ?: "/") + (uri.rawQuery?.let { "?$it" } ?: "") }
-    } catch (_: Exception) {
-        url
-    }
-    return ExchangeRow(
-        id, method, url, path, status, protocol, requestHeaders.trimEnd(), responseHeaders?.trimEnd(),
-        requestBytes, responseBytes, responseComplete,
-    )
+/** Path and query as sent, or the whole input when it is not a URL. */
+fun urlPath(url: String): String = try {
+    URI(url).let { uri -> (uri.rawPath?.ifEmpty { "/" } ?: "/") + (uri.rawQuery?.let { "?$it" } ?: "") }
+} catch (_: Exception) {
+    url
 }
+
+/** Lower-case host, or null when [url] has none. */
+fun urlHost(url: String): String? = try {
+    URI(url).host?.lowercase()?.removeSurrounding("[", "]")?.takeIf { it.isNotEmpty() }
+} catch (_: Exception) {
+    null
+}
+
+fun Exchange.toRow() = ExchangeRow(
+    id, method, url, urlPath(url), status, protocol, requestHeaders.trimEnd(), responseHeaders?.trimEnd(),
+    requestBytes, responseBytes, responseComplete, startedAtMillis,
+)
 
 sealed interface BodyPreview {
     data object Empty : BodyPreview
@@ -46,6 +54,16 @@ sealed interface BodyPreview {
 
 const val PREVIEW_CHARS = 64 * 1024
 private const val MAX_DECODED = 4 * 1024 * 1024
+
+/** "Name: value" lines as pairs, in order, including HTTP/2 pseudo-headers. Lines without a name are kept whole as the value. */
+fun headerPairs(headers: String?): List<Pair<String, String>> = headers.orEmpty().lineSequence()
+    .filter { it.isNotBlank() }
+    .map { line ->
+        // HTTP/2 pseudo-headers such as ":path" start with a colon.
+        val colon = line.indexOf(':', if (line.startsWith(':')) 1 else 0)
+        if (colon > 0) line.substring(0, colon).trim() to line.substring(colon + 1).trim() else "" to line.trim()
+    }
+    .toList()
 
 /** Value of the last matching header in "Name: value" lines, case-insensitive. */
 fun headerValue(headers: String?, name: String): String? = headers?.lineSequence()
