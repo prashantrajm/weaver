@@ -313,6 +313,7 @@ type tap struct {
 	stored   int64
 	total    int64
 	ended    atomic.Bool
+	failed   atomic.Bool // the source broke before the body was complete
 }
 
 func (s *session) tap(body io.ReadCloser, exchange int64, response bool) *tap {
@@ -333,6 +334,8 @@ func (t *tap) Read(p []byte) (int, error) {
 	}
 	if err == io.EOF {
 		t.end()
+	} else if err != nil {
+		t.failed.Store(true)
 	}
 	return n, err
 }
@@ -392,7 +395,15 @@ func (s *session) serveHTTP1(client, upstream net.Conn, scheme string) error {
 		body := s.tap(req.Body, exchange, false)
 		req.Body = body
 		written := make(chan error, 1)
-		go func() { written <- req.Write(upstream) }()
+		go func() {
+			err := req.Write(upstream)
+			if err != nil && body.failed.Load() {
+				// The app went away mid-body; a server still waiting for the
+				// rest would otherwise hold the response forever.
+				upstream.Close()
+			}
+			written <- err
+		}()
 		var resp *http.Response
 		for {
 			resp, err = http.ReadResponse(ur, req)

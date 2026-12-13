@@ -123,7 +123,7 @@ type harness struct {
 }
 
 // newHarness intercepts one app connection to upstream, a real test server.
-func newHarness(t *testing.T, upstream *httptest.Server, decrypt bool) *harness {
+func newHarness(t *testing.T, upstream *httptest.Server, decrypt bool, wrap ...func(net.Conn) net.Conn) *harness {
 	t.Helper()
 	m, ca := newTestMinter(t)
 	m.now = time.Now
@@ -135,7 +135,11 @@ func newHarness(t *testing.T, upstream *httptest.Server, decrypt bool) *harness 
 	if upstream.TLS != nil {
 		roots.AddCert(upstream.Certificate())
 	}
-	app, local := net.Pipe()
+	app, raw := net.Pipe()
+	var local net.Conn = raw
+	for _, w := range wrap {
+		local = w(local)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	h := &harness{t: t, engine: engine, rec: rec, ca: ca, app: app, done: make(chan [2]bool, 1),
 		replay: make(chan net.Conn, 1), cancel: cancel, appRoot: ca.pool()}
