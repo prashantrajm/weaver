@@ -7,6 +7,7 @@ kotlin = "2.4.0"
 room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
 room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
 coroutines = "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2"
+coroutines-test = "org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2"
 robolectric = "org.robolectric:robolectric:4.18.1"
 compose-test = { module = "androidx.compose.ui:ui-test-junit4" }
 lifecycle-viewmodel = "androidx.lifecycle:lifecycle-viewmodel:2.9.4"

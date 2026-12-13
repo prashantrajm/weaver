@@ -12,6 +12,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -41,7 +43,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
-    private val inspector by viewModels<TrafficViewModel>()
+    private val inspector by viewModels<TrafficViewModel> {
+        viewModelFactory {
+            initializer { TrafficViewModel((application as WeaverApplication).container.demo) }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,7 +62,10 @@ class MainActivity : ComponentActivity() {
                     BackHandler { setup = false }
                     SetupScreen(device, ::openVpnSettings) { setup = false }
                 } else {
-                    InspectorScreen(state, inspector::update, inspector::select) { setup = true }
+                    InspectorScreen(
+                        state, inspector::update, inspector::select,
+                        inspector::toggleSamples, inspector::observe,
+                    ) { setup = true }
                 }
             }
         }

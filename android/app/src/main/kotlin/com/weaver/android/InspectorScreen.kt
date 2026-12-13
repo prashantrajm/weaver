@@ -28,6 +28,8 @@ internal fun InspectorScreen(
     state: TrafficState,
     update: (TrafficQuery) -> Unit,
     select: (TrafficRow?) -> Unit,
+    toggleSamples: () -> Unit,
+    retry: () -> Unit,
     onSetup: () -> Unit,
 ) {
     val scroll = rememberLazyListState()
@@ -46,10 +48,36 @@ internal fun InspectorScreen(
                     Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(stringResource(R.string.traffic), style = MaterialTheme.typography.headlineLarge)
-                            SampleNotice()
+                            if (state.hasRecords) SampleNotice()
+                            else Text(stringResource(R.string.idle), style = MaterialTheme.typography.labelLarge)
                         }
                         TextButton(onClick = onSetup) { Text(stringResource(R.string.setup)) }
                     }
+                }
+                if (state.loading || state.storageError || !state.hasRecords) {
+                    item {
+                        Column(
+                            Modifier.fillMaxWidth().padding(32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            when {
+                                state.loading -> CircularProgressIndicator()
+                                state.storageError -> {
+                                    Text(stringResource(R.string.storage_error))
+                                    Button(onClick = retry) { Text(stringResource(R.string.retry)) }
+                                }
+                                else -> {
+                                    Text(stringResource(R.string.no_records), style = MaterialTheme.typography.titleMedium)
+                                    Text(stringResource(R.string.sample_info))
+                                    Button(onClick = toggleSamples) { Text(stringResource(R.string.load_samples)) }
+                                }
+                            }
+                        }
+                    }
+                    return@LazyColumn
+                }
+                item {
                     OutlinedTextField(
                         value = query.search,
                         onValueChange = { update(query.copy(search = it)) },
@@ -97,6 +125,11 @@ internal fun InspectorScreen(
                             modifier = Modifier.clickable { select(row) },
                         )
                         HorizontalDivider()
+                    }
+                }
+                item {
+                    TextButton(onClick = toggleSamples, modifier = Modifier.padding(horizontal = 12.dp)) {
+                        Text(stringResource(R.string.clear_samples))
                     }
                 }
             }

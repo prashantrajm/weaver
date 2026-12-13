@@ -26,6 +26,8 @@ android {
 }
 
 dependencies {
+    implementation(project(":core:data"))
+    testImplementation(libs.coroutines.test)
     implementation(project(":core:model"))
     implementation(project(":feature:traffic"))
     implementation(libs.lifecycle.viewmodel)

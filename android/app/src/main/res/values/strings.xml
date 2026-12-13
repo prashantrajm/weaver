@@ -36,4 +36,10 @@
     <string name="sent">Sent</string>
     <string name="received">Received</string>
     <string name="unavailable">Unavailable</string>
+    <string name="no_records">No saved connections</string>
+    <string name="sample_info">Explore five sample connections stored on this device. You can clear them at any time.</string>
+    <string name="load_samples">Load samples</string>
+    <string name="clear_samples">Clear samples</string>
+    <string name="storage_error">Could not access saved connections.</string>
+    <string name="retry">Retry</string>
 </resources>
