@@ -9,6 +9,27 @@ enum class GroupBy { APP, DOMAIN }
 
 enum class Filter { ALL, TCP, UDP, PASSTHROUGH, FAILED }
 
+/** Recorded transfer evidence only. Byte counts cannot establish a TLS failure. */
+enum class FailureDetail {
+    NO_TRANSFER, SENT_ONLY, RECEIVED_DATA, CERTIFICATE_REJECTED,
+    POSSIBLE_PINNING, PROTOCOL_ERROR, INVALID_SERVER_CERTIFICATE,
+}
+
+private val Connection.failureDetail: FailureDetail?
+    get() = when (label) {
+        ConnectionLabel.FAILED -> when {
+            bytesReceived > 0 -> FailureDetail.RECEIVED_DATA
+            bytesSent > 0 -> FailureDetail.SENT_ONLY
+            else -> FailureDetail.NO_TRANSFER
+        }
+        ConnectionLabel.CA_REJECTED -> FailureDetail.CERTIFICATE_REJECTED
+        ConnectionLabel.SUSPECTED_PINNING -> FailureDetail.POSSIBLE_PINNING
+        ConnectionLabel.PROTOCOL_ERROR -> FailureDetail.PROTOCOL_ERROR
+        ConnectionLabel.UPSTREAM_CERT_INVALID -> FailureDetail.INVALID_SERVER_CERTIFICATE
+        ConnectionLabel.IN_PROGRESS, ConnectionLabel.HTTP,
+        ConnectionLabel.DECRYPTED, ConnectionLabel.PASSTHROUGH -> null
+    }
+
 data class TrafficQuery(
     val search: String = "",
     val groupBy: GroupBy = GroupBy.APP,
@@ -27,6 +48,7 @@ data class TrafficRow(
     val remote: String,
     val local: String,
     val label: ConnectionLabel,
+    val failure: FailureDetail?,
     val sent: Long,
     val received: Long,
     val durationMillis: Long?,
@@ -44,6 +66,7 @@ fun Connection.toRow() = TrafficRow(
     remote = remote.display(),
     local = local.display(),
     label = label,
+    failure = failureDetail,
     sent = bytesSent,
     received = bytesReceived,
     durationMillis = durationMillis,
@@ -54,11 +77,7 @@ private fun Connection.matches(filter: Filter) = when (filter) {
     Filter.TCP -> transport == Transport.TCP
     Filter.UDP -> transport == Transport.UDP
     Filter.PASSTHROUGH -> label == ConnectionLabel.PASSTHROUGH
-    Filter.FAILED -> when (label) {
-        ConnectionLabel.FAILED, ConnectionLabel.PROTOCOL_ERROR, ConnectionLabel.UPSTREAM_CERT_INVALID,
-        ConnectionLabel.CA_REJECTED, ConnectionLabel.SUSPECTED_PINNING -> true
-        else -> false
-    }
+    Filter.FAILED -> failureDetail != null
 }
 
 /** Preserve newest-first order both between groups and within each group. */

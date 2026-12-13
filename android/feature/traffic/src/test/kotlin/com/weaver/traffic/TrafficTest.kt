@@ -56,4 +56,29 @@ class TrafficTest {
     @Test fun ipv6EndpointHasUnambiguousPort() {
         assertEquals("[2001:db8::1]:443", first.toRow().remote)
     }
+
+    @Test fun genericFailuresOnlyDescribeRecordedBytes() {
+        for (transport in Transport.entries) {
+            val failed = second.copy(transport = transport)
+            assertEquals(FailureDetail.NO_TRANSFER, failed.toRow().failure)
+            assertEquals(FailureDetail.SENT_ONLY, failed.copy(bytesSent = 1).toRow().failure)
+            assertEquals(FailureDetail.RECEIVED_DATA, failed.copy(bytesReceived = 1).toRow().failure)
+            assertEquals(FailureDetail.RECEIVED_DATA, failed.copy(bytesSent = 1, bytesReceived = 2).toRow().failure)
+        }
+    }
+
+    @Test fun failedFilterAndDetailsAgreeForEveryLabel() {
+        val expected = mapOf(
+            ConnectionLabel.FAILED to FailureDetail.NO_TRANSFER,
+            ConnectionLabel.CA_REJECTED to FailureDetail.CERTIFICATE_REJECTED,
+            ConnectionLabel.SUSPECTED_PINNING to FailureDetail.POSSIBLE_PINNING,
+            ConnectionLabel.PROTOCOL_ERROR to FailureDetail.PROTOCOL_ERROR,
+            ConnectionLabel.UPSTREAM_CERT_INVALID to FailureDetail.INVALID_SERVER_CERTIFICATE,
+        )
+        for (label in ConnectionLabel.entries) {
+            val record = first.copy(label = label)
+            assertEquals(expected[label], record.toRow().failure)
+            assertEquals(label in expected, listOf(record).traffic(TrafficQuery(filter = Filter.FAILED)).isNotEmpty())
+        }
+    }
 }
