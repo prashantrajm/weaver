@@ -42,6 +42,13 @@ public final class HostFilter: @unchecked Sendable {
         patterns.removeAll { $0 == p }
     }
 
+    /// Replace the whole list at once (e.g. when another process changed it).
+    public func replaceBypass(with list: [String]) {
+        let normalized = normalize(list)
+        lock.lock(); defer { lock.unlock() }
+        patterns = normalized
+    }
+
     private func normalize(_ list: [String]) -> [String] {
         var seen = Set<String>()
         var out: [String] = []
