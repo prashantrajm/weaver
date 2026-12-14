@@ -42,6 +42,11 @@ public final class Flow: Identifiable, @unchecked Sendable {
     /// The host is on the bypass list, so it was tunnelled through without
     /// decryption (the app's own TLS is left intact). See BlindTunnel.
     public var bypassed: Bool = false
+    /// Sent by Weaver itself from the request editor (see `RequestDraft`),
+    /// not captured from an app.
+    public var isReplay: Bool = false
+    /// The captured flow this replay was made from, when there was one.
+    public var replayOf: UUID?
 
     // WebSocket (populated for upgraded connections; see WebSocketInterception).
     public var isWebSocket: Bool = false

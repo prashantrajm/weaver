@@ -17,4 +17,15 @@ struct CopyAsMenuItems: View {
         }
     }
 }
+
+/// "Resend" and "Edit and Resend…", for menus and context menus.
+struct ReplayMenuItems: View {
+    let resend: () -> Void
+    let edit: () -> Void
+
+    var body: some View {
+        Button("Resend", systemImage: "arrow.clockwise", action: resend)
+        Button("Edit and Resend…", systemImage: "square.and.pencil", action: edit)
+    }
+}
 #endif
