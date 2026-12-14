@@ -103,15 +103,29 @@ public struct RequestDraft: Equatable, Sendable {
 
     // MARK: - Query
 
-    /// The URL's query parameters. Setting them rewrites the URL's query
-    /// (an empty list removes it); does nothing while the URL doesn't parse.
+    /// The URL's query parameters, decoded. Setting them rewrites the URL's
+    /// query (an empty list removes it); does nothing while the URL doesn't
+    /// parse. `&`, `=` and `#` in a name or value are percent-encoded so they
+    /// stay inside it; `+` is kept as typed.
     public var queryItems: [URLQueryItem] {
         get { URLComponents(string: url)?.queryItems ?? [] }
         set {
             guard var components = URLComponents(string: url) else { return }
-            components.queryItems = newValue.isEmpty ? nil : newValue
+            components.percentEncodedQueryItems = newValue.isEmpty ? nil : newValue.map {
+                URLQueryItem(name: Self.encodeQueryPart($0.name), value: $0.value.map(Self.encodeQueryPart))
+            }
             if let string = components.string { url = string }
         }
+    }
+
+    private static let queryPartAllowed: CharacterSet = {
+        var set = CharacterSet.urlQueryAllowed
+        set.remove(charactersIn: "&=#")
+        return set
+    }()
+
+    static func encodeQueryPart(_ part: String) -> String {
+        part.addingPercentEncoding(withAllowedCharacters: queryPartAllowed) ?? part
     }
 
     // MARK: - Header helpers

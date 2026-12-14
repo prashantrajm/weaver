@@ -53,6 +53,13 @@ final class RequestDraftTests: XCTestCase {
         XCTAssertEqual(draft.url, "https://api.example.com/v1/items")
     }
 
+    func testQueryValuesKeepReservedCharactersInside() {
+        var draft = RequestDraft(url: "https://example.com/search?sort=a+b")
+        draft.queryItems = draft.queryItems + [URLQueryItem(name: "q", value: "x&y=z#1")]
+        XCTAssertEqual(draft.url, "https://example.com/search?sort=a+b&q=x%26y%3Dz%231")
+        XCTAssertEqual(draft.queryItems.last?.value, "x&y=z#1")
+    }
+
     func testSetHeaderReplacesAllWithName() {
         var draft = RequestDraft(headers: [.init(name: "Accept", value: "a"), .init(name: "accept", value: "b"),
                                            .init(name: "X", value: "1")])
