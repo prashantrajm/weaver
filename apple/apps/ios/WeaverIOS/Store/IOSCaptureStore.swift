@@ -22,6 +22,7 @@ final class IOSCaptureStore: ObservableObject {
     @Published private(set) var flows: [Flow] = []
     private var proxyFlows: [Flow] = []      // in-app proxy / self-test
     private var tunnelFlows: [Flow] = []     // decrypted by the packet-tunnel MITM
+    private var replayFlows: [Flow] = []     // sent from the request editor
 
     @Published private(set) var isRunning = false
     @Published private(set) var statusMessage = "Not running"
@@ -143,6 +144,7 @@ final class IOSCaptureStore: ObservableObject {
     func clear() {
         proxyFlows.removeAll()
         tunnelFlows.removeAll()
+        replayFlows.removeAll()
         rebuildFlows()
     }
 
@@ -150,6 +152,7 @@ final class IOSCaptureStore: ObservableObject {
     func clearDomain(_ host: String) {
         proxyFlows.removeAll { $0.host == host }
         tunnelFlows.removeAll { $0.host == host }
+        replayFlows.removeAll { $0.host == host }
         rebuildFlows()
     }
 
@@ -161,7 +164,42 @@ final class IOSCaptureStore: ObservableObject {
     }
 
     private func rebuildFlows() {
-        flows = (tunnelFlows + proxyFlows).sorted { $0.startedAt < $1.startedAt }
+        // The tunnel also captures Weaver's own replays; show each once.
+        let captured = ReplayEchoFilter.removingEchoes(from: tunnelFlows, of: replayFlows)
+        flows = (captured + proxyFlows + replayFlows).sorted { $0.startedAt < $1.startedAt }
+    }
+
+    // MARK: - Replay
+
+    /// Sends `request` (from the request editor) and adds it to the list as
+    /// a new flow straight away; its response fills in when it arrives.
+    /// Replays are shown even while recording is paused: the user asked for
+    /// them.
+    @discardableResult
+    func replay(_ request: ValidatedRequest) -> Flow {
+        let flow = request.makeFlow()
+        replayFlows.append(flow)
+        rebuildFlows()
+        Task {
+            let response = await RequestReplayer.send(request)
+            response.apply(to: flow)
+            // Re-filter: the tunnel's copy may have arrived meanwhile.
+            self.rebuildFlows()
+        }
+        return flow
+    }
+
+    /// Sends `flow`'s request again unchanged. Nil when it can't be replayed
+    /// (see `canReplay`).
+    @discardableResult
+    func resend(_ flow: Flow) -> Flow? {
+        guard Self.canReplay(flow), let request = try? RequestDraft(flow: flow).validated() else { return nil }
+        return replay(request)
+    }
+
+    /// Bypassed, undecrypted and WebSocket flows have no request to replay.
+    static func canReplay(_ flow: Flow) -> Bool {
+        !flow.bypassed && !flow.tlsInterceptionFailed && !flow.isWebSocket
     }
 
     // MARK: - Bypass list
