@@ -106,12 +106,13 @@ private struct WebSocketMessageScreen: View {
 
     var body: some View {
         let contentType = WebSocketPresentation.contentType(message)
-        if message.kind == .text, let operation = GraphQL.webSocketMessage(message.payload)?.operation {
+        let payload = message.displayPayload
+        if let operation = GraphQL.webSocketMessage(payload)?.operation {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     DetailSection("GraphQL") { GraphQLOperationCard(operation: operation) }
                     DetailSection("Payload") {
-                        CodePreview(title: metadata, text: BodyRenderer.text(message.payload, contentType: contentType, raw: false),
+                        CodePreview(title: metadata, text: BodyRenderer.text(payload, contentType: contentType, raw: false),
                                     contentType: contentType ?? "text/plain", viewerTitle: title)
                     }
                 }
@@ -120,7 +121,7 @@ private struct WebSocketMessageScreen: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
         } else {
-            BodyViewerScreen(title: title, data: message.payload, contentType: contentType)
+            BodyViewerScreen(title: title, data: payload, contentType: contentType)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     Text(metadata)
                         .font(.caption2.monospacedDigit())
