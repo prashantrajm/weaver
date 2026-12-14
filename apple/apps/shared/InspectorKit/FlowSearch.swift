@@ -3,7 +3,7 @@ import WeaverCore
 
 /// Where a request-list search looks.
 public enum FlowSearchScope: String, CaseIterable, Identifiable, Sendable {
-    /// URL, method and status code.
+    /// URL, method, status code and GraphQL operation names.
     case url = "URL"
     /// Request and response header names and values.
     case headers = "Headers"
@@ -47,6 +47,7 @@ public enum FlowSearch {
             || contains(flow.url.absoluteString.removingPercentEncoding ?? "", query)
             || contains(flow.method, query)
             || flow.statusCode.map { contains(String($0), query) } ?? false
+            || (flow.graphQL?.operations.contains { contains($0.title, query) } ?? false)
     }
 
     private static func matchesHeaders(_ flow: Flow, _ query: String) -> Bool {
@@ -59,6 +60,6 @@ public enum FlowSearch {
         [flow.requestBody, flow.responseBody].contains { data in
             guard let data, !data.isEmpty else { return false }
             return contains(String(decoding: data, as: UTF8.self), query)
-        }
+        } || flow.webSocketMessages.contains { contains(String(decoding: $0.payload, as: UTF8.self), query) }
     }
 }

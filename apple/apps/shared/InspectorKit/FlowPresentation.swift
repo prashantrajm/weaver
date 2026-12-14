@@ -36,6 +36,13 @@ public enum FlowPresentation {
         return flow.httpVersion.contains("2") ? "H2" : "H1"
     }
 
+    /// Size column: response bytes, or the message count for a WebSocket.
+    public static func sizeLabel(_ flow: Flow) -> String {
+        guard flow.isWebSocket else { return byteString(flow.responseSize) }
+        let count = flow.webSocketMessages.count + flow.webSocketMessagesDropped
+        return count == 1 ? "1 msg" : "\(count) msgs"
+    }
+
     public static func clientName(_ flow: Flow) -> String {
         if let process = flow.clientProcess { return process.name }
         return flow.clientDescription.split(separator: "/").first.map(String.init)
