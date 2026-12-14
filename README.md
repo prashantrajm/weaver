@@ -26,6 +26,12 @@ Intel. The iOS app is coming soon.
 - Request/response inspector with syntax-highlighted, collapsible bodies
 - Image previews, and animated previews of Rive (`.riv`) files with artboard
   and state machine switching
+- GraphQL: requests are labeled by operation (`query GetUser`), with the
+  document formatted and highlighted, variables, batches, persisted queries,
+  and response `errors` called out. Filter by GraphQL or search by operation name
+- WebSocket monitor: messages live as they arrive, with direction, timestamps,
+  sizes, direction and text filters, and each payload viewable as JSON, text
+  or hex. GraphQL subscriptions over WebSocket are decoded
 - HAR export
 - Standalone on-device capture on iOS — no desktop, no jailbreak *(coming soon)*
 

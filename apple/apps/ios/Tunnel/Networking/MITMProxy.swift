@@ -81,6 +81,11 @@ final class SharedFlowStore: @unchecked Sendable {
     private let url: URL
     private let queue = DispatchQueue(label: "com.weaver.flowstore")
     private var records: [SharedFlowRecord] = []
+    private var flushScheduled = false
+    /// Writes are coalesced to at most one per interval: a busy WebSocket
+    /// updates its flow on every message, and each write re-encodes the
+    /// whole file.
+    private static let flushInterval: DispatchTimeInterval = .milliseconds(250)
     /// While off, new requests are not recorded; ones already listed still
     /// receive their response.
     private let isRecording: LockedFlag
@@ -102,13 +107,23 @@ final class SharedFlowStore: @unchecked Sendable {
                     self.records.removeFirst(self.records.count - Self.cap)
                 }
             }
-            self.flush()
+            self.scheduleFlush()
         }
     }
 
     func clear() {
         queue.async {
             self.records.removeAll()
+            self.flush()
+        }
+    }
+
+    /// Runs on `queue`.
+    private func scheduleFlush() {
+        guard !flushScheduled else { return }
+        flushScheduled = true
+        queue.asyncAfter(deadline: .now() + Self.flushInterval) {
+            self.flushScheduled = false
             self.flush()
         }
     }

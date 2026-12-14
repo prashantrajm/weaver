@@ -7,6 +7,10 @@ import Foundation
 /// stays bounded.
 public struct SharedFlowRecord: Codable, Identifiable, Sendable, Equatable {
     public static let bodyCap = 512 * 1024   // 512 KB per body in IPC
+    /// WebSocket messages carried per flow (the most recent ones).
+    public static let webSocketMessageCap = 200
+    /// Bytes of each WebSocket message payload carried.
+    public static let webSocketPayloadCap = 16 * 1024
 
     public var id: UUID
     public var startedAt: Date
@@ -28,6 +32,10 @@ public struct SharedFlowRecord: Codable, Identifiable, Sendable, Equatable {
     public var responseHeaders: [HTTPHeader]
     public var requestBody: Data?
     public var responseBody: Data?
+    // Optional so files written before WebSocket support still decode.
+    public var isWebSocket: Bool?
+    public var webSocketMessages: [WebSocketMessage]?
+    public var webSocketMessagesDropped: Int?
 
     public init(from flow: Flow) {
         self.id = flow.id
@@ -50,6 +58,13 @@ public struct SharedFlowRecord: Codable, Identifiable, Sendable, Equatable {
         self.responseHeaders = flow.responseHeaders
         self.requestBody = flow.requestBody.map { $0.prefix(Self.bodyCap) }
         self.responseBody = flow.responseBody.map { $0.prefix(Self.bodyCap) }
+        if flow.isWebSocket {
+            let messages = flow.webSocketMessages
+            let kept = messages.suffix(Self.webSocketMessageCap)
+            self.isWebSocket = true
+            self.webSocketMessages = kept.map { $0.truncated(to: Self.webSocketPayloadCap) }
+            self.webSocketMessagesDropped = flow.webSocketMessagesDropped + (messages.count - kept.count)
+        }
     }
 
     /// Rebuild a `Flow` for display in the inspector.
@@ -75,6 +90,9 @@ public struct SharedFlowRecord: Codable, Identifiable, Sendable, Equatable {
         flow.bypassed = bypassed
         flow.responseHeaders = responseHeaders
         flow.responseBody = responseBody
+        flow.isWebSocket = isWebSocket ?? false
+        flow.webSocketMessages = webSocketMessages ?? []
+        flow.webSocketMessagesDropped = webSocketMessagesDropped ?? 0
         return flow
     }
 }

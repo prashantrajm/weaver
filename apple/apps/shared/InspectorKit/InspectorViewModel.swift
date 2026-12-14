@@ -27,7 +27,8 @@ public final class InspectorViewModel: ObservableObject {
             case .domain(let host): if flow.host != host { return false }
             }
             if !searchText.isEmpty {
-                let haystack = "\(flow.url.absoluteString) \(flow.method) \(flow.host)".lowercased()
+                let operations = flow.graphQL?.operations.map(\.title).joined(separator: " ") ?? ""
+                let haystack = "\(flow.url.absoluteString) \(flow.method) \(flow.host) \(operations)".lowercased()
                 if !haystack.contains(searchText.lowercased()) { return false }
             }
             return true

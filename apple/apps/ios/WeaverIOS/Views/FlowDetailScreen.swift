@@ -56,7 +56,7 @@ struct FlowDetailScreen: View {
                         } else if flow.tlsInterceptionFailed {
                             PinnedFlowExplainer(flow: flow).padding(16)
                         } else if flow.isWebSocket {
-                            WebSocketSection(flow: flow).padding(16)
+                            WebSocketSections(flow: flow)
                         } else {
                             Section {
                                 MessageSections(flow: flow, isResponse: side == .response)
@@ -142,6 +142,15 @@ private struct OverviewHeader: View {
                     .foregroundStyle(.secondary)
             }
 
+            if let graphQL = flow.graphQL {
+                HStack(spacing: 8) {
+                    GraphQLKindBadge(kind: graphQL.operations.first?.kind)
+                    Text(graphQL.operations.count > 1 ? graphQL.title : (graphQL.operations.first?.name ?? "(anonymous)"))
+                        .font(.subheadline.weight(.semibold).monospaced())
+                        .lineLimit(1)
+                }
+            }
+
             Text(flow.url.absoluteString)
                 .font(.footnote.monospaced())
                 .lineLimit(urlExpanded ? nil : 2)
@@ -156,7 +165,7 @@ private struct OverviewHeader: View {
                 } else if flow.completedAt == nil {
                     Label("In flight", systemImage: "timer").foregroundStyle(.yellow)
                 }
-                Label(FlowPresentation.byteString(flow.responseSize), systemImage: "arrow.down.circle")
+                Label(FlowPresentation.sizeLabel(flow), systemImage: flow.isWebSocket ? "arrow.up.arrow.down.circle" : "arrow.down.circle")
                 Label(FlowPresentation.protoLabel(flow), systemImage: flow.isTLS ? "lock.fill" : "lock.open")
                 Spacer(minLength: 0)
             }
@@ -224,10 +233,7 @@ private struct MessageSections: View {
 
     private var headers: [HTTPHeader] { isResponse ? flow.responseHeaders : flow.requestHeaders }
     private var bodyData: Data? { isResponse ? flow.responseBody : flow.requestBody }
-    private var contentType: String? {
-        isResponse ? flow.contentType
-                   : flow.requestHeaders.first { $0.name.lowercased() == "content-type" }?.value
-    }
+    private var contentType: String? { isResponse ? flow.contentType : flow.requestContentType }
     private var authorization: AuthorizationInfo? {
         guard !isResponse,
               let value = flow.requestHeaders.first(where: {
@@ -248,6 +254,12 @@ private struct MessageSections: View {
                     KeyValueRows(pairs: queryItems)
                 }
             }
+            if !isResponse, let graphQL = flow.graphQL {
+                GraphQLRequestSection(request: graphQL)
+            }
+            if isResponse, flow.graphQL != nil {
+                GraphQLErrorsSection(data: flow.responseBody)
+            }
             if let authorization {
                 DetailSection("Authorization") {
                     AuthorizationView(info: authorization)
@@ -262,7 +274,7 @@ private struct MessageSections: View {
 
 /// A titled, collapsible section: bold title, optional count and accessory,
 /// chevron; content laid out flat beneath it (no card).
-private struct DetailSection<Accessory: View, Content: View>: View {
+struct DetailSection<Accessory: View, Content: View>: View {
     let title: String
     var count: Int?
     @ViewBuilder var accessory: () -> Accessory
@@ -348,7 +360,7 @@ private struct KeyValueRows: View {
 }
 
 /// Headers as rows, or the raw message head (request/status line + headers).
-private struct HeadersSection: View {
+struct HeadersSection: View {
     let headers: [HTTPHeader]
     let raw: String
     @State private var showRaw = false
@@ -576,35 +588,6 @@ private struct ImagePreviewCard: View {
     }
 }
 
-private struct WebSocketSection: View {
-    let flow: Flow
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("^[\(flow.webSocketMessages.count) message](inflect: true)")
-                .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            if flow.webSocketMessages.isEmpty {
-                EmptyCard(text: "No messages yet")
-            } else {
-                ForEach(flow.webSocketMessages) { message in
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: message.direction == .sent ? "arrow.up.circle.fill" : "arrow.down.circle.fill")
-                            .foregroundStyle(message.direction == .sent ? .blue : .green)
-                        Text(message.textPreview)
-                            .font(.caption.monospaced())
-                            .textSelection(.enabled)
-                        Spacer()
-                    }
-                    .padding(.vertical, 4)
-                    Divider()
-                }
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: .rect(cornerRadius: 16))
-    }
-}
-
 private struct PinnedFlowExplainer: View {
     let flow: Flow
     var body: some View {
@@ -652,7 +635,7 @@ private struct OpaqueFlowExplainer: View {
     }
 }
 
-private struct EmptyCard: View {
+struct EmptyCard: View {
     let text: String
     var body: some View {
         Text(text)

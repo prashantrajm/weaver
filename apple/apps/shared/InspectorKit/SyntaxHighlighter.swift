@@ -9,6 +9,8 @@ public enum SyntaxLanguage: Sendable, Equatable {
     case form
     /// JavaScript and CSS: strings, numbers, comments, keywords.
     case code
+    /// GraphQL documents: keywords, variables, directives, type conditions.
+    case graphql
     case plain
 
     /// Pick a language from the content type, falling back to sniffing the
@@ -16,6 +18,7 @@ public enum SyntaxLanguage: Sendable, Equatable {
     public static func detect(contentType: String?, text: String) -> SyntaxLanguage {
         let ct = (contentType ?? "").lowercased()
         if ct.contains("json") { return .json }
+        if ct.contains("graphql") { return .graphql }
         if ct.contains("xml") || ct.contains("html") || ct.contains("svg") { return .markup }
         if ct.contains("x-www-form-urlencoded") { return .form }
         if ct.contains("javascript") || ct.contains("ecmascript") || ct.contains("css") { return .code }
@@ -105,6 +108,7 @@ public enum SyntaxHighlighter {
         case .markup: var t = MarkupTokenizer(text); return t.run()
         case .form: var t = FormTokenizer(text); return t.run()
         case .code: var t = CodeTokenizer(text); return t.run()
+        case .graphql: var t = GraphQLTokenizer(text); return t.run()
         case .plain: return []
         }
     }
@@ -372,6 +376,74 @@ private struct CodeTokenizer {
             } else {
                 cursor.advance()
             }
+        }
+        return tokens
+    }
+}
+
+// MARK: - GraphQL
+
+private struct GraphQLTokenizer {
+    var cursor: Cursor
+    var tokens: [SyntaxHighlighter.Token] = []
+
+    static let keywords: Set<Substring> = [
+        "query", "mutation", "subscription", "fragment", "on", "true", "false", "null",
+    ]
+
+    init(_ text: String) { cursor = Cursor(text) }
+
+    mutating func emit(from start: String.Index, _ kind: TokenKind) {
+        if start < cursor.index { tokens.append(.init(range: start..<cursor.index, kind: kind)) }
+    }
+
+    mutating func run() -> [SyntaxHighlighter.Token] {
+        func isNameByte(_ b: UInt8) -> Bool { isLetter(b) || isDigit(b) || b == UInt8(ascii: "_") }
+        var previousWord: Substring = ""
+        while let byte = cursor.current {
+            let start = cursor.index
+            if byte == UInt8(ascii: "#") {
+                cursor.advance { $0 != 0x0A }
+                emit(from: start, .comment)
+            } else if cursor.hasPrefix("\"\"\"") {
+                cursor.skip("\"\"\"")
+                cursor.skip(through: "\"\"\"")
+                emit(from: start, .string)
+            } else if byte == UInt8(ascii: "\"") {
+                cursor.skipQuoted(singleLine: true)
+                emit(from: start, .string)
+            } else if byte == UInt8(ascii: "$") {
+                cursor.advance()
+                cursor.advance(while: isNameByte)
+                emit(from: start, .key)
+            } else if byte == UInt8(ascii: "@") {
+                cursor.advance()
+                cursor.advance(while: isNameByte)
+                emit(from: start, .attribute)
+            } else if isDigit(byte) || (byte == UInt8(ascii: "-") && cursor.peek(1).map(isDigit) == true) {
+                cursor.advance()
+                cursor.advance { isNameByte($0) || $0 == UInt8(ascii: ".") }
+                emit(from: start, .number)
+            } else if isLetter(byte) || byte == UInt8(ascii: "_") {
+                cursor.advance(while: isNameByte)
+                let word = cursor.text[start..<cursor.index]
+                if Self.keywords.contains(word) {
+                    emit(from: start, .keyword)
+                } else if previousWord == "on" {
+                    emit(from: start, .tag)   // type condition
+                }
+                previousWord = word
+                continue
+            } else if cursor.hasPrefix("...") {
+                cursor.skip("...")
+                emit(from: start, .punctuation)
+            } else if "{}()[]:!=|&".utf8.contains(byte) {
+                cursor.advance()
+                emit(from: start, .punctuation)
+            } else {
+                cursor.advance()
+            }
+            if !isSpace(byte) { previousWord = "" }
         }
         return tokens
     }

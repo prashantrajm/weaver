@@ -6,7 +6,7 @@ import InspectorKit
 struct TypeFilterTabs: View {
     @Binding var selection: FlowKind?
 
-    private let kinds: [FlowKind] = [.http, .https, .websocket, .json, .form, .xml, .js, .css, .document, .media]
+    private let kinds: [FlowKind] = [.http, .https, .websocket, .graphql, .json, .form, .xml, .js, .css, .document, .media]
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -65,7 +65,17 @@ struct TrafficListView: View {
             TableColumn("URL") { flow in
                 VStack(alignment: .leading, spacing: 1) {
                     Text(flow.host).font(.system(size: 12, weight: .medium))
-                    Text(flow.path).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    if let graphQL = flow.graphQL {
+                        HStack(spacing: 5) {
+                            Text(graphQL.title)
+                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(GraphQLPresentation.kindColor(graphQL.operations.first?.kind))
+                            Text(flow.path).font(.system(size: 11)).foregroundStyle(.tertiary)
+                        }
+                        .lineLimit(1)
+                    } else {
+                        Text(flow.path).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    }
                 }
             }
             .width(min: 200, ideal: 340)
@@ -106,7 +116,7 @@ struct TrafficListView: View {
             .width(min: 60, ideal: 74)
 
             TableColumn("Size") { flow in
-                Text(FlowPresentation.byteString(flow.responseSize))
+                Text(FlowPresentation.sizeLabel(flow))
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(.secondary)
             }

@@ -315,11 +315,34 @@ final class WebSocketRelayHandler: ChannelInboundHandler {
         context.fireChannelInactive()
     }
 
+    /// Most messages kept per connection; older ones are dropped (and
+    /// counted) so a long-lived socket can't grow without bound.
+    static let maxMessages = 5_000
+
+    /// A message split across frames: its kind and the payload so far.
+    private var fragment: (kind: WebSocketMessage.Kind, payload: Data, size: Int)?
+    /// Bytes of a fragmented message kept for the inspector (frames are
+    /// still relayed in full).
+    private static let maxFragmentedPayload = 4 * 1024 * 1024
+
     private func capture(_ frame: WebSocketFrame) {
+        var buffer = frame.unmaskedData
+        let payload = buffer.readData(length: buffer.readableBytes) ?? Data()
+
         let kind: WebSocketMessage.Kind
         switch frame.opcode {
         case .text: kind = .text
-        case .binary, .continuation: kind = .binary
+        case .binary: kind = .binary
+        case .continuation:
+            // Middle or last frame of a fragmented message.
+            guard var pending = fragment else { return }
+            if pending.payload.count < Self.maxFragmentedPayload {
+                pending.payload.append(payload.prefix(Self.maxFragmentedPayload - pending.payload.count))
+            }
+            pending.size += payload.count
+            fragment = frame.fin ? nil : pending
+            if frame.fin { record(pending.kind, pending.payload, size: pending.size) }
+            return
         case .ping: kind = .ping
         case .pong: kind = .pong
         case .connectionClose: kind = .close
@@ -328,11 +351,22 @@ final class WebSocketRelayHandler: ChannelInboundHandler {
         // Skip heartbeat noise in the captured list; still relayed above.
         if kind == .ping || kind == .pong { return }
 
-        var buffer = frame.unmaskedData
-        let payload = buffer.readData(length: buffer.readableBytes) ?? Data()
+        if !frame.fin, kind == .text || kind == .binary {
+            fragment = (kind, payload.prefix(Self.maxFragmentedPayload), payload.count)
+            return
+        }
+        record(kind, payload, size: payload.count)
+    }
+
+    private func record(_ kind: WebSocketMessage.Kind, _ payload: Data, size: Int) {
         flow.webSocketMessages.append(
-            WebSocketMessage(direction: direction, kind: kind, payload: payload)
+            WebSocketMessage(direction: direction, kind: kind, payload: payload, size: size)
         )
+        if flow.webSocketMessages.count > Self.maxMessages {
+            let excess = flow.webSocketMessages.count - Self.maxMessages
+            flow.webSocketMessages.removeFirst(excess)
+            flow.webSocketMessagesDropped += excess
+        }
         events?.flowDidUpdate(flow)
     }
 

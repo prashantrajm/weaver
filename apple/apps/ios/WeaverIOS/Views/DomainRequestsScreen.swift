@@ -139,10 +139,18 @@ struct RequestRow: View {
                     Text(flow.method)
                         .font(.caption.weight(.bold).monospaced())
                         .foregroundStyle(FlowPresentation.methodColor(flow.method))
-                    Text(flow.path.isEmpty ? "/" : flow.path)
-                        .font(.subheadline)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    if let graphQL = flow.graphQL {
+                        Text(graphQL.title)
+                            .font(.subheadline.weight(.medium).monospaced())
+                            .foregroundStyle(GraphQLPresentation.kindColor(graphQL.operations.first?.kind))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    } else {
+                        Text(flow.path.isEmpty ? "/" : flow.path)
+                            .font(.subheadline)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
                 }
                 HStack(spacing: 8) {
                     statusBadge
@@ -155,7 +163,7 @@ struct RequestRow: View {
                             .font(.caption2.monospaced())
                             .foregroundStyle(FlowPresentation.durationColor(ms))
                     }
-                    Text(FlowPresentation.byteString(flow.responseSize))
+                    Text(FlowPresentation.sizeLabel(flow))
                         .font(.caption2.monospaced())
                         .foregroundStyle(.secondary)
                 }

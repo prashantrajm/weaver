@@ -1,4 +1,5 @@
 import Foundation
+import WeaverCore
 #if canImport(AppKit)
 import AppKit
 /// Platform image type so image previews share one code path (NSImage/UIImage).
@@ -26,6 +27,9 @@ public enum BodyRenderer {
         let ct = (contentType ?? "").lowercased()
         if !raw, ct.contains("json"), let pretty = prettyJSON(data) {
             return pretty
+        }
+        if ct.contains("graphql"), !ct.contains("json"), let text = String(data: data, encoding: .utf8) {
+            return raw ? text : GraphQL.format(text)
         }
         if !raw, ct.contains("xml") || ct.contains("html"),
            let text = String(data: data, encoding: .utf8) {
