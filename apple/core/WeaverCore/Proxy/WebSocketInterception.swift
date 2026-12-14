@@ -164,6 +164,11 @@ enum WebSocketInterception {
             var headers = head.headers
             headers.replaceOrAdd(name: "Host", value: port == (isTLS ? 443 : 80) ? host : "\(host):\(port)")
             headers.remove(name: "Proxy-Connection")
+            // Don't negotiate permessage-deflate (or any extension): the relay
+            // re-frames every message and doesn't carry the RSV bits, so
+            // compressed frames would reach the client — and the inspector —
+            // as raw deflate bytes. Uncompressed frames relay faithfully.
+            headers.remove(name: "Sec-WebSocket-Extensions")
             let requestHead = HTTPRequestHead(version: .http1_1, method: .GET, uri: head.uri, headers: headers)
             channel.write(NIOAny(HTTPClientRequestPart.head(requestHead)), promise: nil)
             channel.writeAndFlush(NIOAny(HTTPClientRequestPart.end(nil)), promise: nil)
