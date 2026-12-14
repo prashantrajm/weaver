@@ -36,7 +36,7 @@ public struct HARDocument: FileDocument {
                     "queryString": queryString(flow.url),
                     "headersSize": -1,
                     "bodySize": flow.requestSize,
-                    "postData": postData(body: flow.requestBody, headers: flow.requestHeaders),
+                    "postData": postData(body: flow.displayRequestBody, headers: flow.requestHeaders),
                 ].compactMapValues { $0 },
                 "response": [
                     "status": flow.statusCode ?? 0,
@@ -44,9 +44,9 @@ public struct HARDocument: FileDocument {
                     "httpVersion": "HTTP/1.1",
                     "headers": flow.responseHeaders.map { ["name": $0.name, "value": $0.value] },
                     "content": [
-                        "size": flow.responseSize,
+                        "size": flow.displayResponseBody?.count ?? 0,
                         "mimeType": flow.contentType ?? "application/octet-stream",
-                        "text": flow.responseBody.flatMap { String(data: $0, encoding: .utf8) } ?? "",
+                        "text": flow.displayResponseBody.flatMap { String(data: $0, encoding: .utf8) } ?? "",
                     ],
                     "redirectURL": "",
                     "headersSize": -1,
