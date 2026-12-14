@@ -25,20 +25,24 @@ struct DetailPaneView: View {
                                     bodyData: nil,
                                     url: flow.url,
                                     contentType: nil)
-                        WebSocketMessagesView(flow: flow)
+                            .frame(idealWidth: 280)
+                        WebSocketInspectorView(flow: flow)
                     }
                 } else {
                     HSplitView {
+                        let graphQL = flow.graphQL
                         MessagePane(title: "Request",
                                     headers: flow.requestHeaders,
                                     bodyData: flow.requestBody,
                                     url: flow.url,
-                                    contentType: flow.requestHeaders.first { $0.name.lowercased() == "content-type" }?.value)
+                                    contentType: flow.requestContentType,
+                                    graphQL: graphQL)
                         MessagePane(title: "Response",
                                     headers: flow.responseHeaders,
                                     bodyData: flow.responseBody,
                                     url: flow.url,
-                                    contentType: flow.contentType)
+                                    contentType: flow.contentType,
+                                    showsGraphQLErrors: graphQL != nil)
                     }
                 }
             }
@@ -62,6 +66,12 @@ struct DetailPaneView: View {
             if let code = flow.statusCode {
                 Text("\(code)").font(.system(size: 11, weight: .bold, design: .monospaced))
             }
+            if let graphQL = flow.graphQL {
+                GraphQLKindBadge(kind: graphQL.operations.first?.kind)
+                Text(graphQL.operations.count > 1 ? graphQL.title : (graphQL.operations.first?.name ?? "(anonymous)"))
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .lineLimit(1)
+            }
             Text(flow.url.absoluteString)
                 .font(.system(size: 11)).foregroundStyle(.secondary)
                 .lineLimit(1).truncationMode(.middle)
@@ -82,9 +92,12 @@ private struct MessagePane: View {
     let bodyData: Data?
     let url: URL
     let contentType: String?
+    var graphQL: GraphQLRequest? = nil
+    /// Show a GraphQL response's `errors` above the tabs.
+    var showsGraphQLErrors = false
 
     enum Tab: String, CaseIterable {
-        case header = "Header", query = "Query", body = "Body", tree = "Tree", raw = "Raw", preview = "Preview"
+        case header = "Header", query = "Query", graphql = "GraphQL", body = "Body", tree = "Tree", raw = "Raw", preview = "Preview"
     }
     @State private var tab: Tab = .header
 
@@ -93,9 +106,12 @@ private struct MessagePane: View {
             .map { ($0.name, $0.value ?? "") } ?? []
     }
 
-    // Tree appears for JSON bodies; Preview for an image or a Rive file.
+    // GraphQL appears for GraphQL requests; Tree for JSON bodies; Preview
+    // for an image or a Rive file.
     private var tabs: [Tab] {
-        var t: [Tab] = [.header, .query, .body]
+        var t: [Tab] = [.header, .query]
+        if graphQL != nil { t.append(.graphql) }
+        t.append(.body)
         if BodyRenderer.looksLikeJSON(bodyData, contentType: contentType) { t.append(.tree) }
         t.append(.raw)
         if isRive || (BodyRenderer.isImage(contentType) && !(bodyData?.isEmpty ?? true)) { t.append(.preview) }
@@ -124,6 +140,9 @@ private struct MessagePane: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 5)
             Divider()
+            if showsGraphQLErrors {
+                GraphQLErrorsBanner(data: bodyData)
+            }
             content
         }
         .frame(minWidth: 260)
@@ -136,6 +155,8 @@ private struct MessagePane: View {
             KeyValueList(pairs: headers.map { ($0.name, $0.value) })
         case .query:
             KeyValueList(pairs: queryItems)
+        case .graphql:
+            GraphQLOperationsView(operations: graphQL?.operations ?? [])
         case .body:
             BodyView(data: bodyData, contentType: contentType, raw: false)
         case .tree:
@@ -158,6 +179,8 @@ private struct MessagePane: View {
             return headers.map { "\($0.name): \($0.value)" }.joined(separator: "\n")
         case .query:
             return queryItems.map { "\($0.0): \($0.1)" }.joined(separator: "\n")
+        case .graphql:
+            return (graphQL?.operations ?? []).map(GraphQLPresentation.copyText).joined(separator: "\n\n")
         case .body, .tree:
             guard let d = bodyData, !d.isEmpty else { return "" }
             return BodyRenderer.text(d, contentType: contentType, raw: false)
@@ -195,52 +218,6 @@ private struct KeyValueList: View {
                 }
             }
         }
-    }
-}
-
-/// Live list of captured WebSocket frames, colored by direction (M1.1 WS).
-private struct WebSocketMessagesView: View {
-    let flow: Flow
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Messages").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                Spacer()
-                Text("\(flow.webSocketMessages.count)")
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 10).padding(.vertical, 5)
-            Divider()
-            if flow.webSocketMessages.isEmpty {
-                EmptyPane(text: "No messages yet")
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(flow.webSocketMessages) { message in
-                            HStack(alignment: .top, spacing: 8) {
-                                Image(systemName: message.direction == .sent
-                                      ? "arrow.up.circle.fill" : "arrow.down.circle.fill")
-                                    .foregroundStyle(message.direction == .sent ? .blue : .green)
-                                    .font(.system(size: 11))
-                                Text(message.kind.rawValue.uppercased())
-                                    .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 48, alignment: .leading)
-                                Text(message.textPreview)
-                                    .font(.system(size: 11, design: .monospaced))
-                                    .textSelection(.enabled)
-                                    .lineLimit(6)
-                                Spacer()
-                            }
-                            .padding(.horizontal, 10).padding(.vertical, 3)
-                            Divider().opacity(0.4)
-                        }
-                    }
-                }
-            }
-        }
-        .frame(minWidth: 260)
     }
 }
 
