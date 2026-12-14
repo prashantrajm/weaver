@@ -19,6 +19,10 @@ struct DomainRequestsScreen: View {
     @State private var scope: FlowSearchScope = .url
     /// Result of the last background (header/body) search; nil until it lands.
     @State private var backgroundMatches: Set<Flow.ID>?
+    /// The flow whose request is open in the editor sheet.
+    @State private var editing: Flow?
+    /// Bumped on each resend, for haptic feedback.
+    @State private var resendCount = 0
 
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespaces) }
 
@@ -29,6 +33,13 @@ struct DomainRequestsScreen: View {
                     RequestRow(flow: flow)
                 }
                 .contextMenu {
+                    if IOSCaptureStore.canReplay(flow) {
+                        Section {
+                            ReplayMenuItems(resend: {
+                                if store.resend(flow) != nil { resendCount += 1 }
+                            }, edit: { editing = flow })
+                        }
+                    }
                     Button("Copy URL", systemImage: "link") {
                         UIPasteboard.general.string = flow.url.absoluteString
                     }
@@ -39,6 +50,10 @@ struct DomainRequestsScreen: View {
             }
         }
         .listStyle(.plain)
+        .sheet(item: $editing) { flow in
+            RequestEditorScreen(flow: flow)
+        }
+        .sensoryFeedback(.success, trigger: resendCount)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
@@ -144,6 +159,12 @@ struct RequestRow: View {
                 .frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
+                    if flow.isReplay {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.tint)
+                            .accessibilityLabel("Replay")
+                    }
                     Text(flow.method)
                         .font(.caption.weight(.bold).monospaced())
                         .foregroundStyle(FlowPresentation.methodColor(flow.method))

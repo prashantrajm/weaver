@@ -18,6 +18,8 @@ struct FlowDetailScreen: View {
 
     @State private var currentID: Flow.ID
     @State private var side: Side = .response
+    /// The flow whose request is open in the editor sheet.
+    @State private var editing: Flow?
 
     enum Side: String, CaseIterable { case request = "Request", response = "Response" }
 
@@ -45,7 +47,11 @@ struct FlowDetailScreen: View {
             if let flow {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                        OverviewHeader(flow: flow)
+                        OverviewHeader(flow: flow,
+                                       original: flow.replayOf.flatMap { id in store.flows.first { $0.id == id } },
+                                       showFlow: show,
+                                       resend: IOSCaptureStore.canReplay(flow) ? { resend(flow) } : nil,
+                                       edit: IOSCaptureStore.canReplay(flow) ? { editing = flow } : nil)
 
                         if flow.bypassed {
                             OpaqueFlowExplainer(
@@ -91,6 +97,11 @@ struct FlowDetailScreen: View {
                         ShareLink(item: flow.url.absoluteString) {
                             Label("Share URL", systemImage: "square.and.arrow.up")
                         }
+                        if IOSCaptureStore.canReplay(flow) {
+                            Section {
+                                ReplayMenuItems(resend: { resend(flow) }, edit: { editing = flow })
+                            }
+                        }
                         if !flow.bypassed {
                             Section {
                                 CopyAsMenuItems(flow: flow)
@@ -103,6 +114,20 @@ struct FlowDetailScreen: View {
             }
         }
         .sensoryFeedback(.selection, trigger: currentID)
+        .sheet(item: $editing) { flow in
+            RequestEditorScreen(flow: flow) { sent in show(sent.id) }
+        }
+    }
+
+    private func resend(_ flow: Flow) {
+        if let sent = store.resend(flow) { show(sent.id) }
+    }
+
+    /// Switch the screen to another flow (a replay just sent, or the
+    /// original of a replay), on its response.
+    private func show(_ id: Flow.ID) {
+        side = .response
+        currentID = id
     }
 
     private func step(_ delta: Int) {
@@ -124,6 +149,12 @@ struct FlowDetailScreen: View {
 /// scrolls away so the headers and body get the screen.
 private struct OverviewHeader: View {
     let flow: Flow
+    /// The captured flow this one replays, while it's still in the list.
+    let original: Flow?
+    let showFlow: (Flow.ID) -> Void
+    /// Nil when the flow can't be replayed (bypassed, pinned, WebSocket).
+    let resend: (() -> Void)?
+    let edit: (() -> Void)?
     @State private var urlExpanded = false
 
     var body: some View {
@@ -179,17 +210,55 @@ private struct OverviewHeader: View {
             .labelStyle(.titleAndIcon)
 
             let client = FlowPresentation.clientName(flow)
-            if !client.isEmpty {
+            if !client.isEmpty, !flow.isReplay {
                 Text(client)
                     .font(.caption)
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
+            }
+
+            if flow.isReplay {
+                ReplayBanner(original: original, showFlow: showFlow)
+            }
+
+            if let resend, let edit {
+                HStack(spacing: 8) {
+                    Button("Resend", systemImage: "arrow.clockwise", action: resend)
+                    Button("Edit and Resend", systemImage: "square.and.pencil", action: edit)
+                    Spacer(minLength: 0)
+                }
+                .font(.caption.weight(.medium))
+                .buttonStyle(.glass)
+                .controlSize(.small)
+                .padding(.top, 2)
             }
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Marks a replay sent from Weaver, with a jump back to the captured original.
+private struct ReplayBanner: View {
+    let original: Flow?
+    let showFlow: (Flow.ID) -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Label("Sent from Weaver", systemImage: "arrow.clockwise.circle.fill")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tint)
+            Spacer(minLength: 0)
+            if let original {
+                Button("View Original") { showFlow(original.id) }
+                    .font(.caption)
+                    .buttonStyle(.borderless)
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(.tint.opacity(0.1), in: .capsule)
     }
 }
 
