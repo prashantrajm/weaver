@@ -53,6 +53,9 @@ public final class Flow: Identifiable, @unchecked Sendable {
     // GraphQL, derived from the request on first use and cached per body.
     private let derivedLock = NSLock()
     private var graphQLCache: (key: Int, value: GraphQLRequest?)?
+    private struct DecodeKey: Equatable { let count: Int; let encoding: String? }
+    private var decodedRequestCache: (key: DecodeKey, value: DecodedBody?)?
+    private var decodedResponseCache: (key: DecodeKey, value: DecodedBody?)?
 
     public init(
         id: UUID = UUID(),
@@ -97,6 +100,39 @@ public final class Flow: Identifiable, @unchecked Sendable {
         requestHeaders.first { $0.name.lowercased() == "content-type" }?.value
     }
 
+    /// The request body with its `Content-Encoding` removed, or nil if it
+    /// isn't encoded (or can't be decoded). Cached per body.
+    public var decodedRequestBody: DecodedBody? {
+        decoded(requestBody, ContentDecoding.header(requestHeaders), cache: \.decodedRequestCache)
+    }
+
+    /// The response body with its `Content-Encoding` (gzip, deflate, br)
+    /// removed, or nil if it isn't encoded (or can't be decoded). The proxy
+    /// relays bodies as sent, so `responseBody` keeps the wire bytes.
+    public var decodedResponseBody: DecodedBody? {
+        decoded(responseBody, ContentDecoding.header(responseHeaders), cache: \.decodedResponseCache)
+    }
+
+    /// What the inspector shows, searches and exports: decoded when possible.
+    public var displayRequestBody: Data? { decodedRequestBody?.data ?? requestBody }
+    public var displayResponseBody: Data? { decodedResponseBody?.data ?? responseBody }
+
+    private func decoded(_ body: Data?, _ encoding: String?,
+                         cache: ReferenceWritableKeyPath<Flow, (key: DecodeKey, value: DecodedBody?)?>) -> DecodedBody? {
+        let key = DecodeKey(count: body?.count ?? -1, encoding: encoding)
+        derivedLock.lock()
+        if let cached = self[keyPath: cache], cached.key == key {
+            derivedLock.unlock()
+            return cached.value
+        }
+        derivedLock.unlock()
+        let value = ContentDecoding.decode(body, contentEncoding: encoding)
+        derivedLock.lock()
+        self[keyPath: cache] = (key, value)
+        derivedLock.unlock()
+        return value
+    }
+
     /// The GraphQL operations this request carries, or nil if it isn't a
     /// GraphQL request. Parsed once per request body (the list classifies
     /// every flow through `kind`).
@@ -109,7 +145,7 @@ public final class Flow: Identifiable, @unchecked Sendable {
         }
         derivedLock.unlock()
         let value = isWebSocket ? nil
-            : GraphQL.request(method: method, url: url, contentType: requestContentType, body: requestBody)
+            : GraphQL.request(method: method, url: url, contentType: requestContentType, body: displayRequestBody)
         derivedLock.lock()
         graphQLCache = (key, value)
         derivedLock.unlock()
@@ -166,6 +202,11 @@ public struct WebSocketMessage: Identifiable, Sendable, Codable, Equatable {
     }
 
     public var isTruncated: Bool { size > payload.count }
+
+    /// The payload for display: gunzipped when the app gzipped it itself.
+    public var displayPayload: Data {
+        ContentDecoding.decode(payload, contentEncoding: nil)?.data ?? payload
+    }
 
     /// This message with its payload cut to `limit` bytes (size unchanged).
     public func truncated(to limit: Int) -> WebSocketMessage {
