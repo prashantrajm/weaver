@@ -4,7 +4,7 @@ import WeaverCore
 import InspectorKit
 
 /// Content-type filter chips in a horizontally scrollable row
-/// (All · HTTP · HTTPS · WebSocket · JSON · …). One tap narrows the list; a
+/// (All · HTTP · HTTPS · WebSocket · GraphQL · JSON · …). One tap narrows the list; a
 /// second tap on the active chip clears it. The chips are custom app chrome, so
 /// they get a real Liquid Glass treatment grouped in one `GlassEffectContainer`
 /// (a shared container is a correctness rule — separate ones can't sample each
@@ -13,7 +13,7 @@ struct FilterChipBar: View {
     @Binding var selection: FlowKind?
 
     private let kinds: [FlowKind] = [
-        .http, .https, .websocket, .json, .form, .xml, .js, .css, .document, .media,
+        .http, .https, .websocket, .graphql, .json, .form, .xml, .js, .css, .document, .media,
     ]
 
     var body: some View {
