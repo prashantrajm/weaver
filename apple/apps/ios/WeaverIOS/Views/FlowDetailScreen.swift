@@ -232,7 +232,8 @@ private struct MessageSections: View {
     let isResponse: Bool
 
     private var headers: [HTTPHeader] { isResponse ? flow.responseHeaders : flow.requestHeaders }
-    private var bodyData: Data? { isResponse ? flow.responseBody : flow.requestBody }
+    private var bodyData: Data? { isResponse ? flow.displayResponseBody : flow.displayRequestBody }
+    private var decoding: DecodedBody? { isResponse ? flow.decodedResponseBody : flow.decodedRequestBody }
     private var contentType: String? { isResponse ? flow.contentType : flow.requestContentType }
     private var authorization: AuthorizationInfo? {
         guard !isResponse,
@@ -258,7 +259,7 @@ private struct MessageSections: View {
                 GraphQLRequestSection(request: graphQL)
             }
             if isResponse, flow.graphQL != nil {
-                GraphQLErrorsSection(data: flow.responseBody)
+                GraphQLErrorsSection(data: flow.displayResponseBody)
             }
             if let authorization {
                 DetailSection("Authorization") {
@@ -267,6 +268,9 @@ private struct MessageSections: View {
             }
             HeadersSection(headers: headers, raw: FlowPresentation.rawHead(flow, response: isResponse))
             BodySection(data: bodyData, contentType: contentType,
+                        decodingNote: decoding.map {
+                            FlowPresentation.decodingNote($0, encodedSize: isResponse ? flow.responseSize : flow.requestSize)
+                        },
                         title: isResponse ? "Response Body" : "Request Body")
         }
     }
@@ -500,6 +504,8 @@ private struct AuthorizationView: View {
 private struct BodySection: View {
     let data: Data?
     let contentType: String?
+    /// "gzip · 1.2 KB → 4.5 KB" when the body is shown decoded.
+    var decodingNote: String? = nil
     let title: String
 
     static let previewRows = 12
@@ -511,9 +517,10 @@ private struct BodySection: View {
     var body: some View {
         if let data, !data.isEmpty {
             DetailSection("Body") {
-                Text(FlowPresentation.byteString(data.count))
+                Text(decodingNote ?? FlowPresentation.byteString(data.count))
                     .font(.caption.monospaced())
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
             } content: {
                 VStack(alignment: .leading, spacing: 10) {
                     if let riveData {

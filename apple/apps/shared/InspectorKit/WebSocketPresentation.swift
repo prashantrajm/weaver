@@ -33,10 +33,11 @@ public enum WebSocketPresentation {
 
     /// The payload as text for search: UTF-8 for text/close, else hex.
     public static func searchableText(_ message: WebSocketMessage) -> String {
-        if message.kind == .binary, String(data: message.payload, encoding: .utf8) == nil {
-            return message.payload.prefix(4096).map { String(format: "%02x", $0) }.joined(separator: " ")
+        let payload = message.displayPayload
+        if message.kind == .binary, String(data: payload, encoding: .utf8) == nil {
+            return payload.prefix(4096).map { String(format: "%02x", $0) }.joined(separator: " ")
         }
-        return String(decoding: message.payload, as: UTF8.self)
+        return String(decoding: payload, as: UTF8.self)
     }
 
     /// One line for a list row: whitespace collapsed, cut to
@@ -49,13 +50,14 @@ public enum WebSocketPresentation {
             return "Close \(info.code)\(info.meaning.map { " · \($0)" } ?? "")"
                 + (info.reason.isEmpty ? "" : " — \(info.reason)")
         case .binary:
-            if let text = String(data: message.payload, encoding: .utf8), isPrintable(text) {
+            let payload = message.displayPayload
+            if let text = String(data: payload, encoding: .utf8), isPrintable(text) {
                 return oneLine(text)
             }
-            let hex = message.payload.prefix(24).map { String(format: "%02x", $0) }.joined(separator: " ")
-            return message.payload.count > 24 ? hex + " …" : hex
+            let hex = payload.prefix(24).map { String(format: "%02x", $0) }.joined(separator: " ")
+            return payload.count > 24 ? hex + " …" : hex
         case .text, .ping, .pong:
-            return oneLine(String(decoding: message.payload, as: UTF8.self))
+            return oneLine(String(decoding: message.displayPayload, as: UTF8.self))
         }
     }
 
@@ -78,12 +80,12 @@ public enum WebSocketPresentation {
     /// Content type to render a message's payload with: JSON when it parses
     /// as JSON, plain text for other text, nil (hex dump) for binary.
     public static func contentType(_ message: WebSocketMessage) -> String? {
-        if BodyRenderer.looksLikeJSON(message.payload, contentType: nil),
-           (try? JSONValue.parse(message.payload)) != nil {
+        let payload = message.displayPayload
+        if BodyRenderer.looksLikeJSON(payload, contentType: nil), (try? JSONValue.parse(payload)) != nil {
             return "application/json"
         }
         if message.kind == .text || message.kind == .close { return "text/plain" }
-        if let text = String(data: message.payload, encoding: .utf8), isPrintable(text) { return "text/plain" }
+        if let text = String(data: payload, encoding: .utf8), isPrintable(text) { return "text/plain" }
         return "application/octet-stream"
     }
 
@@ -111,7 +113,7 @@ public enum WebSocketPresentation {
     /// "subscribe · subscription OnMessage", "next · #1": a short label for
     /// a GraphQL-over-WebSocket protocol message, nil for anything else.
     public static func graphQLLabel(_ message: WebSocketMessage) -> String? {
-        guard message.kind == .text, let gql = GraphQL.webSocketMessage(message.payload) else { return nil }
+        guard let gql = GraphQL.webSocketMessage(message.displayPayload) else { return nil }
         var label = gql.type
         if let operation = gql.operation { label += " · \(operation.title)" }
         if let id = gql.id { label += " · #\(id)" }

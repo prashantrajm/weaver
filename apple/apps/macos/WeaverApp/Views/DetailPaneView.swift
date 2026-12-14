@@ -33,15 +33,19 @@ struct DetailPaneView: View {
                         let graphQL = flow.graphQL
                         MessagePane(title: "Request",
                                     headers: flow.requestHeaders,
-                                    bodyData: flow.requestBody,
+                                    bodyData: flow.displayRequestBody,
                                     url: flow.url,
                                     contentType: flow.requestContentType,
+                                    decoding: flow.decodedRequestBody,
+                                    encodedSize: flow.requestSize,
                                     graphQL: graphQL)
                         MessagePane(title: "Response",
                                     headers: flow.responseHeaders,
-                                    bodyData: flow.responseBody,
+                                    bodyData: flow.displayResponseBody,
                                     url: flow.url,
                                     contentType: flow.contentType,
+                                    decoding: flow.decodedResponseBody,
+                                    encodedSize: flow.responseSize,
                                     showsGraphQLErrors: graphQL != nil)
                     }
                 }
@@ -92,6 +96,10 @@ private struct MessagePane: View {
     let bodyData: Data?
     let url: URL
     let contentType: String?
+    /// Set when `bodyData` was decoded from a `Content-Encoding`.
+    var decoding: DecodedBody? = nil
+    /// Bytes on the wire, before decoding.
+    var encodedSize = 0
     var graphQL: GraphQLRequest? = nil
     /// Show a GraphQL response's `errors` above the tabs.
     var showsGraphQLErrors = false
@@ -129,6 +137,12 @@ private struct MessagePane: View {
                 Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
                 if activeTab != .preview {
                     CopyButton(text: copyableText, help: "Copy \(activeTab.rawValue.lowercased())")
+                }
+                if let decoding {
+                    Text(FlowPresentation.decodingNote(decoding, encodedSize: encodedSize))
+                        .font(.system(size: 10)).foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .help("Shown decoded. The proxy relays the body to the app exactly as the server sent it.")
                 }
                 Spacer()
                 Picker("", selection: $tab) {

@@ -57,9 +57,9 @@ public enum FlowSearch {
     }
 
     private static func matchesBody(_ flow: Flow, _ query: String) -> Bool {
-        [flow.requestBody, flow.responseBody].contains { data in
+        [flow.displayRequestBody, flow.displayResponseBody].contains { data in
             guard let data, !data.isEmpty else { return false }
             return contains(String(decoding: data, as: UTF8.self), query)
-        } || flow.webSocketMessages.contains { contains(String(decoding: $0.payload, as: UTF8.self), query) }
+        } || flow.webSocketMessages.contains { contains(String(decoding: $0.displayPayload, as: UTF8.self), query) }
     }
 }

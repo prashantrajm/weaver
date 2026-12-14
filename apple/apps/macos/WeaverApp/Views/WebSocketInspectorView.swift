@@ -138,7 +138,7 @@ private struct WebSocketMessageDetail: View {
 
     private var contentType: String? { WebSocketPresentation.contentType(message) }
     private var graphQLOperation: GraphQLOperation? {
-        message.kind == .text ? GraphQL.webSocketMessage(message.payload)?.operation : nil
+        GraphQL.webSocketMessage(message.displayPayload)?.operation
     }
 
     private var tabs: [Tab] {
@@ -179,18 +179,18 @@ private struct WebSocketMessageDetail: View {
             Divider()
             switch activeTab {
             case .body:
-                BodyView(data: message.payload, contentType: contentType, raw: false)
+                BodyView(data: message.displayPayload, contentType: contentType, raw: false)
             case .tree:
-                JSONTreeView(data: message.payload)
+                JSONTreeView(data: message.displayPayload)
             case .graphql:
                 GraphQLOperationsView(operations: graphQLOperation.map { [$0] } ?? [])
             case .raw:
-                BodyView(data: message.payload, contentType: contentType, raw: true)
+                BodyView(data: message.displayPayload, contentType: contentType, raw: true)
             }
         }
     }
 
     private func copyText() -> String {
-        BodyRenderer.text(message.payload, contentType: contentType, raw: activeTab == .raw)
+        BodyRenderer.text(message.displayPayload, contentType: contentType, raw: activeTab == .raw)
     }
 }

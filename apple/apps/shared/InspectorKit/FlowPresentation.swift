@@ -36,6 +36,14 @@ public enum FlowPresentation {
         return flow.httpVersion.contains("2") ? "H2" : "H1"
     }
 
+    /// "gzip · 1.2 KB → 4.5 KB" for a body shown decoded; notes when only
+    /// the start could be decoded (cut off at the capture limit).
+    public static func decodingNote(_ decoded: DecodedBody, encodedSize: Int) -> String {
+        var note = "\(decoded.encodings.joined(separator: " + ")) · \(byteString(encodedSize)) → \(byteString(decoded.data.count))"
+        if !decoded.isComplete { note += " (partial)" }
+        return note
+    }
+
     /// Size column: response bytes, or the message count for a WebSocket.
     public static func sizeLabel(_ flow: Flow) -> String {
         guard flow.isWebSocket else { return byteString(flow.responseSize) }
