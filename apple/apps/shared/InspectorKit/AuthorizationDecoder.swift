@@ -1,4 +1,5 @@
 import Foundation
+import WeaverCore
 
 /// A decoded `Authorization` header. JWTs are decoded, **not verified**: the
 /// signature can't be checked without the issuer's key, and the UI says so.

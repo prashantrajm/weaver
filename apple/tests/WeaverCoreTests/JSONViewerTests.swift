@@ -1,5 +1,6 @@
 import XCTest
 @testable import InspectorKit
+import WeaverCore
 
 final class JSONValueTests: XCTestCase {
     func testKeepsKeyOrderAndExactNumbers() throws {

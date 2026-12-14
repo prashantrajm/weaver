@@ -1,4 +1,5 @@
 import Foundation
+import WeaverCore
 import Combine
 
 /// One visible row of the JSON tree: a key (or array index) and its value.

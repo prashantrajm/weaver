@@ -1,6 +1,7 @@
 import XCTest
 import NIOCore
 import NIOPosix
+import NIOEmbedded
 import NIOHTTP1
 import NIOSSL
 import NIOWebSocket
@@ -262,3 +263,31 @@ private final class WSClientFrameHandler: ChannelInboundHandler {
 }
 
 private enum WSClientError: Error { case connectFailed(String) }
+
+/// Frame capture in `WebSocketRelayHandler`: fragmented messages are stored
+/// once, whole, with their first frame's type; control frames between the
+/// fragments don't break reassembly.
+final class WebSocketFragmentCaptureTests: XCTestCase {
+    func testReassemblesFragmentedMessages() throws {
+        let flow = Flow(method: "GET", url: URL(string: "wss://x.com/s")!, scheme: "wss", host: "x.com",
+                        path: "/s", isTLS: true)
+        flow.isWebSocket = true
+        let relay = WebSocketRelayHandler(peer: ChannelBox(), direction: .received, maskOutbound: false,
+                                          flow: flow, events: nil)
+        let channel = EmbeddedChannel(handler: relay)
+        defer { _ = try? channel.finish() }
+
+        func frame(_ opcode: WebSocketOpcode, _ text: String, fin: Bool) -> WebSocketFrame {
+            WebSocketFrame(fin: fin, opcode: opcode, data: channel.allocator.buffer(string: text))
+        }
+        try channel.writeInbound(frame(.text, #"{"a":"#, fin: false))
+        try channel.writeInbound(frame(.ping, "", fin: true))
+        try channel.writeInbound(frame(.continuation, "1,", fin: false))
+        try channel.writeInbound(frame(.continuation, #""b":2}"#, fin: true))
+        try channel.writeInbound(frame(.binary, "xyz", fin: true))
+
+        XCTAssertEqual(flow.webSocketMessages.map(\.kind), [.text, .binary])
+        XCTAssertEqual(String(decoding: flow.webSocketMessages[0].payload, as: UTF8.self), #"{"a":1,"b":2}"#)
+        XCTAssertEqual(flow.webSocketMessages[0].size, 13)
+    }
+}

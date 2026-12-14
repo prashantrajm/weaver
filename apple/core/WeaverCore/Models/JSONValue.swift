@@ -318,7 +318,7 @@ extension JSONValue {
 
     /// A JSON string literal: quotes, backslashes and control characters
     /// escaped; `/` and non-ASCII left as-is for readability.
-    static func quoted(_ s: String) -> String {
+    public static func quoted(_ s: String) -> String {
         var out = "\""
         for scalar in s.unicodeScalars {
             switch scalar {

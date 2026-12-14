@@ -46,6 +46,13 @@ public final class Flow: Identifiable, @unchecked Sendable {
     // WebSocket (populated for upgraded connections; see WebSocketInterception).
     public var isWebSocket: Bool = false
     public var webSocketMessages: [WebSocketMessage] = []
+    /// Messages left out of `webSocketMessages` (oldest first) to bound memory
+    /// or the cross-process transport.
+    public var webSocketMessagesDropped: Int = 0
+
+    // GraphQL, derived from the request on first use and cached per body.
+    private let derivedLock = NSLock()
+    private var graphQLCache: (key: Int, value: GraphQLRequest?)?
 
     public init(
         id: UUID = UUID(),
@@ -86,9 +93,40 @@ public final class Flow: Identifiable, @unchecked Sendable {
         responseHeaders.first { $0.name.lowercased() == "content-type" }?.value
     }
 
+    public var requestContentType: String? {
+        requestHeaders.first { $0.name.lowercased() == "content-type" }?.value
+    }
+
+    /// The GraphQL operations this request carries, or nil if it isn't a
+    /// GraphQL request. Parsed once per request body (the list classifies
+    /// every flow through `kind`).
+    public var graphQL: GraphQLRequest? {
+        let key = requestBody?.count ?? -1
+        derivedLock.lock()
+        if let cached = graphQLCache, cached.key == key {
+            derivedLock.unlock()
+            return cached.value
+        }
+        derivedLock.unlock()
+        let value = isWebSocket ? nil
+            : GraphQL.request(method: method, url: url, contentType: requestContentType, body: requestBody)
+        derivedLock.lock()
+        graphQLCache = (key, value)
+        derivedLock.unlock()
+        return value
+    }
+
+    /// Bytes of WebSocket payload in each direction.
+    public var webSocketBytes: (sent: Int, received: Int) {
+        webSocketMessages.reduce(into: (0, 0)) { total, message in
+            if message.direction == .sent { total.0 += message.size } else { total.1 += message.size }
+        }
+    }
+
     /// Coarse classification used by the type-filter tabs.
     public var kind: FlowKind {
         if isWebSocket { return .websocket }
+        if graphQL != nil { return .graphql }
         guard let ct = contentType?.lowercased() else {
             return isTLS ? .https : .http
         }
@@ -104,21 +142,36 @@ public final class Flow: Identifiable, @unchecked Sendable {
 }
 
 /// One WebSocket frame/message captured on an upgraded connection.
-public struct WebSocketMessage: Identifiable, Sendable {
-    public enum Direction: String, Sendable { case sent, received }   // relative to the client
-    public enum Kind: String, Sendable { case text, binary, ping, pong, close }
+public struct WebSocketMessage: Identifiable, Sendable, Codable, Equatable {
+    public enum Direction: String, Sendable, Codable { case sent, received }   // relative to the client
+    public enum Kind: String, Sendable, Codable { case text, binary, ping, pong, close }
 
-    public let id = UUID()
+    public let id: UUID
     public let direction: Direction
     public let kind: Kind
     public let payload: Data
     public let timestamp: Date
+    /// The payload's size on the wire; larger than `payload.count` when the
+    /// payload was cut short for transport (`isTruncated`).
+    public let size: Int
 
-    public init(direction: Direction, kind: Kind, payload: Data, timestamp: Date = Date()) {
+    public init(id: UUID = UUID(), direction: Direction, kind: Kind, payload: Data,
+                timestamp: Date = Date(), size: Int? = nil) {
+        self.id = id
         self.direction = direction
         self.kind = kind
         self.payload = payload
         self.timestamp = timestamp
+        self.size = size ?? payload.count
+    }
+
+    public var isTruncated: Bool { size > payload.count }
+
+    /// This message with its payload cut to `limit` bytes (size unchanged).
+    public func truncated(to limit: Int) -> WebSocketMessage {
+        guard payload.count > limit else { return self }
+        return WebSocketMessage(id: id, direction: direction, kind: kind,
+                                payload: payload.prefix(limit), timestamp: timestamp, size: size)
     }
 
     public var textPreview: String {
@@ -142,6 +195,7 @@ public enum FlowKind: String, CaseIterable, Sendable {
     case http = "HTTP"
     case https = "HTTPS"
     case websocket = "WebSocket"
+    case graphql = "GraphQL"
     case json = "JSON"
     case form = "Form"
     case xml = "XML"
