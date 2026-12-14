@@ -85,6 +85,9 @@ struct DetailPaneView: View {
             if let error = flow.error {
                 Text(error).font(.caption).foregroundStyle(.red).lineLimit(1)
             }
+            if !flow.bypassed {
+                CopyAsMenu(flow: flow)
+            }
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
     }

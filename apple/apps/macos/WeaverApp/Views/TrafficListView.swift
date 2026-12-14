@@ -148,6 +148,12 @@ struct TrafficListView: View {
         .font(.system(size: 12))
         .contextMenu(forSelectionType: Flow.ID.self) { ids in
             if let id = ids.first, let flow = flows.first(where: { $0.id == id }) {
+                if !flow.bypassed {
+                    Menu("Copy as") {
+                        CopyAsMenuItems(flow: flow)
+                    }
+                    Divider()
+                }
                 Button("Bypass \(flow.host)") { controller.addBypass(flow.host) }
                 if let wildcard = FlowPresentation.parentWildcard(of: flow.host) {
                     Button("Bypass \(wildcard)") { controller.addBypass(wildcard) }

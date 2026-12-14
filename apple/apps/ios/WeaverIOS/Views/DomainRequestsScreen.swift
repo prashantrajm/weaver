@@ -28,6 +28,14 @@ struct DomainRequestsScreen: View {
                 NavigationLink(value: flow.id) {
                     RequestRow(flow: flow)
                 }
+                .contextMenu {
+                    Button("Copy URL", systemImage: "link") {
+                        UIPasteboard.general.string = flow.url.absoluteString
+                    }
+                    if !flow.bypassed {
+                        CopyAsMenuItems(flow: flow)
+                    }
+                }
             }
         }
         .listStyle(.plain)

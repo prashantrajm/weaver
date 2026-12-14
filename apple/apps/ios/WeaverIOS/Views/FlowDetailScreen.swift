@@ -91,6 +91,11 @@ struct FlowDetailScreen: View {
                         ShareLink(item: flow.url.absoluteString) {
                             Label("Share URL", systemImage: "square.and.arrow.up")
                         }
+                        if !flow.bypassed {
+                            Section {
+                                CopyAsMenuItems(flow: flow)
+                            }
+                        }
                     } label: {
                         Image(systemName: "ellipsis")
                     }
