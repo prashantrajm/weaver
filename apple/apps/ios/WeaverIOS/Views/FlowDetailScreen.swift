@@ -15,11 +15,13 @@ import InspectorKit
 struct FlowDetailScreen: View {
     @EnvironmentObject var store: IOSCaptureStore
     @EnvironmentObject var inspector: InspectorViewModel
+    @EnvironmentObject var marks: FlowMarks
 
     @State private var currentID: Flow.ID
     @State private var side: Side = .response
     /// The flow whose request is open in the editor sheet.
     @State private var editing: Flow?
+    @State private var editingNote: Flow?
 
     enum Side: String, CaseIterable { case request = "Request", response = "Response" }
 
@@ -33,11 +35,11 @@ struct FlowDetailScreen: View {
     /// including its type filter), for previous / next.
     private var siblings: [Flow.ID] {
         guard let host = flow?.host else { return [] }
-        return store.flows.filter { candidate in
+        return marks.pinnedFirst(store.flows.filter { candidate in
             guard candidate.host == host else { return false }
             guard let typeFilter = inspector.typeFilter else { return true }
             return candidate.kind == typeFilter || candidate.id == currentID
-        }.map(\.id)
+        }).map(\.id)
     }
 
     private var position: Int? { siblings.firstIndex(of: currentID) }
@@ -52,6 +54,23 @@ struct FlowDetailScreen: View {
                                        showFlow: show,
                                        resend: IOSCaptureStore.canReplay(flow) ? { resend(flow) } : nil,
                                        edit: IOSCaptureStore.canReplay(flow) ? { editing = flow } : nil)
+
+                        let note = marks[flow.id].note
+                        if !note.isEmpty {
+                            Button { editingNote = flow } label: {
+                                Label(note, systemImage: "note.text")
+                                    .font(.subheadline)
+                                    .multilineTextAlignment(.leading)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(10)
+                                    .background((marks[flow.id].highlight?.color ?? .secondary).opacity(0.14),
+                                                in: .rect(cornerRadius: 10))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Edits the note")
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 12)
+                        }
 
                         if flow.bypassed {
                             OpaqueFlowExplainer(
@@ -97,6 +116,9 @@ struct FlowDetailScreen: View {
                         ShareLink(item: flow.url.absoluteString) {
                             Label("Share URL", systemImage: "square.and.arrow.up")
                         }
+                        Section {
+                            FlowMarkMenuItems(flowID: flow.id) { editingNote = flow }
+                        }
                         if IOSCaptureStore.canReplay(flow) {
                             Section {
                                 ReplayMenuItems(resend: { resend(flow) }, edit: { editing = flow })
@@ -117,6 +139,7 @@ struct FlowDetailScreen: View {
         .sheet(item: $editing) { flow in
             RequestEditorScreen(flow: flow) { sent in show(sent.id) }
         }
+        .sheet(item: $editingNote) { NoteEditorSheet(flow: $0) }
     }
 
     private func resend(_ flow: Flow) {

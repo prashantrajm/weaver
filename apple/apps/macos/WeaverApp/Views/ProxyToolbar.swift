@@ -24,6 +24,7 @@ struct ProxyToolbar: View {
             Button(action: controller.clear) {
                 Label("Clear", systemImage: "trash")
             }
+            .disabled(controller.session != nil)
 
             thisMacToggle
 

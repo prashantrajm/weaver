@@ -11,13 +11,18 @@ import InspectorKit
 /// together and lays out the regions.
 struct ContentView: View {
     @EnvironmentObject var controller: CaptureController
+    @EnvironmentObject var marks: FlowMarks
     @StateObject private var model = InspectorViewModel()
 
     var body: some View {
-        let visibleFlows = model.filtered(controller.flows)
+        let visibleFlows = marks.pinnedFirst(model.filtered(controller.flows, marks: marks))
         VStack(spacing: 0) {
             ProxyToolbar()
             Divider()
+            if let session = controller.session {
+                SessionBanner(session: session, isCapturing: controller.isRunning, close: controller.closeSession)
+                Divider()
+            }
             HSplitView {
                 SidebarView(model: model)
                     .frame(minWidth: 200, idealWidth: 240, maxWidth: 340)
@@ -37,6 +42,17 @@ struct ContentView: View {
             Divider()
             StatusBar(searchText: $model.searchText, visibleCount: visibleFlows.count,
                       totalCount: controller.flows.count)
+        }
+        .onChange(of: controller.session?.flows.first?.id) {
+            // The old list's groups and rows don't exist in the new one.
+            model.sidebarSelection = .allTraffic
+            model.selectedFlowID = nil
+        }
+        .alert("Session", isPresented: Binding(get: { controller.sessionError != nil },
+                                               set: { if !$0 { controller.sessionError = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(controller.sessionError ?? "")
         }
         .task {
             await controller.bootstrap()

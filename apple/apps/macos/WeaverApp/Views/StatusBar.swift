@@ -47,7 +47,7 @@ struct StatusBar: View {
         .padding(.horizontal, 12).padding(.vertical, 6)
         .fileExporter(
             isPresented: $isExporting,
-            document: HARDocument(flows: controller.flows),
+            document: HARDocument(flows: isExporting ? controller.flows : [], marks: controller.marks.marks),
             contentType: .json,
             defaultFilename: "weaver-session"
         ) { _ in }

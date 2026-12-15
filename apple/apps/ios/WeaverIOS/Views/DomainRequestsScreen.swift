@@ -13,6 +13,7 @@ import InspectorKit
 struct DomainRequestsScreen: View {
     @EnvironmentObject var store: IOSCaptureStore
     @EnvironmentObject var inspector: InspectorViewModel
+    @EnvironmentObject var marks: FlowMarks
     let selection: SidebarSelection
 
     @State private var query = ""
@@ -21,6 +22,7 @@ struct DomainRequestsScreen: View {
     @State private var backgroundMatches: Set<Flow.ID>?
     /// The flow whose request is open in the editor sheet.
     @State private var editing: Flow?
+    @State private var editingNote: Flow?
     /// Bumped on each resend, for haptic feedback.
     @State private var resendCount = 0
 
@@ -30,9 +32,20 @@ struct DomainRequestsScreen: View {
         List {
             ForEach(visibleFlows) { flow in
                 NavigationLink(value: flow.id) {
-                    RequestRow(flow: flow)
+                    RequestRow(flow: flow, mark: marks[flow.id], showsHost: selection == .marked)
+                }
+                .listRowBackground(marks[flow.id].highlight?.color.opacity(0.18))
+                .swipeActions(edge: .leading) {
+                    Button(marks[flow.id].isPinned ? "Unpin" : "Pin",
+                           systemImage: marks[flow.id].isPinned ? "pin.slash" : "pin") {
+                        withAnimation { marks.togglePin(flow.id) }
+                    }
+                    .tint(.orange)
                 }
                 .contextMenu {
+                    Section {
+                        FlowMarkMenuItems(flowID: flow.id) { editingNote = flow }
+                    }
                     if IOSCaptureStore.canReplay(flow) {
                         Section {
                             ReplayMenuItems(resend: {
@@ -53,6 +66,7 @@ struct DomainRequestsScreen: View {
         .sheet(item: $editing) { flow in
             RequestEditorScreen(flow: flow)
         }
+        .sheet(item: $editingNote) { NoteEditorSheet(flow: $0) }
         .sensoryFeedback(.success, trigger: resendCount)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
@@ -72,6 +86,7 @@ struct DomainRequestsScreen: View {
                     Button("Clear", systemImage: "trash", role: .destructive) {
                         store.clearDomain(host)
                     }
+                    .disabled(store.session != nil)
                 }
             }
         }
@@ -104,10 +119,14 @@ struct DomainRequestsScreen: View {
         guard !trimmedQuery.isEmpty else { return flows }
         if scope.isExpensive {
             guard let backgroundMatches else { return flows }
-            return flows.filter { backgroundMatches.contains($0.id) }
+            return flows.filter { backgroundMatches.contains($0.id) || (scope == .all && noteMatches($0)) }
         }
-        return flows.filter { FlowSearch.matches($0, query: trimmedQuery, scope: scope) }
+        return flows.filter {
+            FlowSearch.matches($0, query: trimmedQuery, scope: scope) || (scope == .url && noteMatches($0))
+        }
     }
+
+    private func noteMatches(_ flow: Flow) -> Bool { marks.noteMatches(flow.id, query: trimmedQuery) }
 
     private func runBackgroundSearch() async {
         guard !trimmedQuery.isEmpty, scope.isExpensive else {
@@ -128,22 +147,24 @@ struct DomainRequestsScreen: View {
     private var title: String {
         switch selection {
         case .allTraffic: return "All Traffic"
+        case .marked: return "Marked"
         case .app(let name): return name
         case .domain(let host): return host
         }
     }
 
     private var flows: [Flow] {
-        store.flows.filter { flow in
+        marks.pinnedFirst(store.flows.filter { flow in
             switch selection {
             case .allTraffic: return true
+            case .marked: return marks.isMarked(flow.id)
             case .app(let name): return flow.appDisplayName == name
             case .domain(let host): return flow.host == host
             }
         }.filter { flow in
             guard let typeFilter = inspector.typeFilter else { return true }
             return flow.kind == typeFilter
-        }
+        })
     }
 }
 
@@ -151,6 +172,9 @@ struct DomainRequestsScreen: View {
 /// and — trailing — the wall-clock time it was sent plus its TLS lock.
 struct RequestRow: View {
     let flow: Flow
+    var mark = FlowMark()
+    /// For lists that mix hosts.
+    var showsHost = false
 
     var body: some View {
         HStack(spacing: 10) {
@@ -158,7 +182,16 @@ struct RequestRow: View {
                 .fill(FlowPresentation.statusDotColor(flow))
                 .frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 3) {
+                if showsHost {
+                    Text(flow.host).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
                 HStack(spacing: 6) {
+                    if mark.isPinned {
+                        Image(systemName: "pin.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                            .accessibilityLabel("Pinned")
+                    }
                     if flow.isReplay {
                         Image(systemName: "arrow.clockwise")
                             .font(.caption2.weight(.bold))
@@ -195,6 +228,12 @@ struct RequestRow: View {
                     Text(FlowPresentation.sizeLabel(flow))
                         .font(.caption2.monospaced())
                         .foregroundStyle(.secondary)
+                }
+                if !mark.note.isEmpty {
+                    Label(mark.note, systemImage: "note.text")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
                 }
             }
             Spacer(minLength: 8)

@@ -9,21 +9,28 @@ public struct HARDocument: FileDocument {
     public static var readableContentTypes: [UTType] { [.json] }
 
     public let flows: [Flow]
+    public let marks: [Flow.ID: FlowMark]
 
-    public init(flows: [Flow]) { self.flows = flows }
+    public init(flows: [Flow], marks: [Flow.ID: FlowMark] = [:]) {
+        self.flows = flows
+        self.marks = marks
+    }
 
     public init(configuration: ReadConfiguration) throws {
-        self.flows = []   // import not supported yet
+        throw CocoaError(.fileReadUnsupportedScheme)   // opened through SessionFile instead
     }
 
     public func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        let har = Self.buildHAR(flows: flows)
-        let data = try JSONSerialization.data(withJSONObject: har, options: [.prettyPrinted])
-        return FileWrapper(regularFileWithContents: data)
+        FileWrapper(regularFileWithContents: try Self.data(flows: flows, marks: marks))
     }
 
-    public static func buildHAR(flows: [Flow]) -> [String: Any] {
+    public static func data(flows: [Flow], marks: [Flow.ID: FlowMark] = [:]) throws -> Data {
+        try JSONSerialization.data(withJSONObject: buildHAR(flows: flows, marks: marks), options: [.prettyPrinted])
+    }
+
+    public static func buildHAR(flows: [Flow], marks: [Flow.ID: FlowMark] = [:]) -> [String: Any] {
         let iso = ISO8601DateFormatter()
+        iso.formatOptions.insert(.withFractionalSeconds)
         let entries: [[String: Any]] = flows.map { flow in
             var entry: [String: Any] = [
                 "startedDateTime": iso.string(from: flow.startedAt),
@@ -31,7 +38,7 @@ public struct HARDocument: FileDocument {
                 "request": [
                     "method": flow.method,
                     "url": flow.url.absoluteString,
-                    "httpVersion": "HTTP/1.1",
+                    "httpVersion": flow.httpVersion,
                     "headers": flow.requestHeaders.map { ["name": $0.name, "value": $0.value] },
                     "queryString": queryString(flow.url),
                     "headersSize": -1,
@@ -41,13 +48,9 @@ public struct HARDocument: FileDocument {
                 "response": [
                     "status": flow.statusCode ?? 0,
                     "statusText": "",
-                    "httpVersion": "HTTP/1.1",
+                    "httpVersion": flow.httpVersion,
                     "headers": flow.responseHeaders.map { ["name": $0.name, "value": $0.value] },
-                    "content": [
-                        "size": flow.displayResponseBody?.count ?? 0,
-                        "mimeType": flow.contentType ?? "application/octet-stream",
-                        "text": flow.displayResponseBody.flatMap { String(data: $0, encoding: .utf8) } ?? "",
-                    ],
+                    "content": content(flow),
                     "redirectURL": "",
                     "headersSize": -1,
                     "bodySize": flow.responseSize,
@@ -56,6 +59,7 @@ public struct HARDocument: FileDocument {
                 "timings": ["send": 0, "wait": flow.durationMS ?? 0, "receive": 0],
             ]
             entry["serverIPAddress"] = flow.host
+            if let note = marks[flow.id]?.note, !note.isEmpty { entry["comment"] = note }
             return entry
         }
         return [
@@ -65,6 +69,18 @@ public struct HARDocument: FileDocument {
                 "entries": entries,
             ]
         ]
+    }
+
+    private static func content(_ flow: Flow) -> [String: Any] {
+        let body = flow.displayResponseBody ?? Data()
+        var content: [String: Any] = ["size": body.count, "mimeType": flow.contentType ?? "application/octet-stream"]
+        if let text = String(data: body, encoding: .utf8) {
+            content["text"] = text
+        } else {
+            content["text"] = body.base64EncodedString()
+            content["encoding"] = "base64"
+        }
+        return content
     }
 
     private static func queryString(_ url: URL) -> [[String: String]] {

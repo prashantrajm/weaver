@@ -43,17 +43,26 @@ struct TypeFilterTabs: View {
 /// `FlowPresentation` so this view stays declarative.
 struct TrafficListView: View {
     @EnvironmentObject var controller: CaptureController
+    @EnvironmentObject var marks: FlowMarks
     let flows: [Flow]
     @Binding var selection: Flow.ID?
+    @State private var editingNote: Flow?
 
     var body: some View {
         Table(flows, selection: $selection) {
             TableColumn("") { flow in
-                Circle()
-                    .fill(FlowPresentation.statusDotColor(flow))
-                    .frame(width: 8, height: 8)
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(FlowPresentation.statusDotColor(flow))
+                        .frame(width: 8, height: 8)
+                    if marks[flow.id].isPinned {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 9)).foregroundStyle(.orange)
+                            .accessibilityLabel("Pinned")
+                    }
+                }
             }
-            .width(18)
+            .width(32)
 
             TableColumn("Method") { flow in
                 Text(flow.method)
@@ -63,8 +72,17 @@ struct TrafficListView: View {
             .width(min: 50, ideal: 60)
 
             TableColumn("URL") { flow in
+                let mark = marks[flow.id]
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(flow.host).font(.system(size: 12, weight: .medium))
+                    HStack(spacing: 5) {
+                        Text(flow.host).font(.system(size: 12, weight: .medium))
+                        if !mark.note.isEmpty {
+                            Label(mark.note, systemImage: "note.text")
+                                .font(.system(size: 11)).foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .help(mark.note)
+                        }
+                    }
                     if let graphQL = flow.graphQL {
                         HStack(spacing: 5) {
                             Text(graphQL.title)
@@ -77,6 +95,9 @@ struct TrafficListView: View {
                         Text(flow.path).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
+                .padding(.horizontal, mark.highlight == nil ? 0 : 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(mark.highlight?.color.opacity(0.25) ?? .clear, in: .rect(cornerRadius: 4))
             }
             .width(min: 200, ideal: 340)
 
@@ -153,6 +174,8 @@ struct TrafficListView: View {
         .font(.system(size: 12))
         .contextMenu(forSelectionType: Flow.ID.self) { ids in
             if let id = ids.first, let flow = flows.first(where: { $0.id == id }) {
+                FlowMarkMenuItems(flowID: id) { editingNote = flow }
+                Divider()
                 if !flow.bypassed {
                     Menu("Copy as") {
                         CopyAsMenuItems(flow: flow)
@@ -165,5 +188,6 @@ struct TrafficListView: View {
                 }
             }
         }
+        .sheet(item: $editingNote) { NoteEditorView(flow: $0) }
     }
 }

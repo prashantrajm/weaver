@@ -2,13 +2,21 @@ import Foundation
 import SwiftUI
 import WeaverCore
 import InspectorKit
+import UniformTypeIdentifiers
 
 /// Owns the CA, the proxy, and the live capture state. Bridges proxy events
 /// (delivered on NIO threads) onto the main actor for the SwiftUI inspector.
 @MainActor
 final class CaptureController: ObservableObject {
 
-    @Published private(set) var flows: [Flow] = []
+    /// What the inspector shows: the opened session, or else live traffic.
+    var flows: [Flow] { session?.flows ?? liveFlows }
+    @Published private var liveFlows: [Flow] = []
+    /// A saved session being viewed. Capture goes on behind it.
+    @Published private(set) var session: CaptureSession?
+    @Published var sessionError: String?
+    let marks = FlowMarks()
+
     @Published private(set) var isRunning = false
     @Published private(set) var statusMessage = "Not running"
     @Published private(set) var trustState: CAManager.TrustState = .notInstalled
@@ -149,8 +157,10 @@ final class CaptureController: ObservableObject {
 
     func toggleRun() { isRunning ? stop() : start() }
 
+    // Clearing acts on live traffic; it's disabled while a session is open.
+
     func clear() {
-        flows.removeAll()
+        removeLive { _ in true }
         bytesIn = 0
         bytesOut = 0
     }
@@ -158,12 +168,64 @@ final class CaptureController: ObservableObject {
     /// Clear only the requests from one app group (keeps everything else) — so a
     /// chatty app doesn't bury the endpoint you're hunting for.
     func clearApp(_ name: String) {
-        flows.removeAll { $0.appDisplayName == name }
+        removeLive { $0.appDisplayName == name }
     }
 
     /// Clear only the requests for one domain.
     func clearDomain(_ host: String) {
-        flows.removeAll { $0.host == host }
+        removeLive { $0.host == host }
+    }
+
+    private func removeLive(where matches: (Flow) -> Bool) {
+        guard session == nil else { return }
+        marks.remove(liveFlows.filter(matches).map(\.id))
+        liveFlows.removeAll(where: matches)
+    }
+
+    // MARK: - Sessions
+
+    func openSessionPanel() {
+        let panel = NSOpenPanel()
+        panel.message = "Open a Weaver session or a HAR file"
+        panel.allowedContentTypes = [SessionFile.fileExtension, "har", "json"].compactMap { UTType(filenameExtension: $0) }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { await openSession(url) }
+    }
+
+    func openSession(_ url: URL) async {
+        let name = url.deletingPathExtension().lastPathComponent
+        let result = await Task.detached(priority: .userInitiated) {
+            Result { try SessionFile.open(Data(contentsOf: url), name: name) }
+        }.value
+        switch result {
+        case .success(let opened):
+            closeSession()
+            marks.add(opened.marks)
+            session = opened
+        case .failure(let error):
+            sessionError = error.localizedDescription
+        }
+    }
+
+    func closeSession() {
+        guard let session else { return }
+        self.session = nil
+        marks.remove(session.flows.map(\.id))
+    }
+
+    func saveSessionPanel() {
+        let panel = NSSavePanel()
+        panel.message = "The file holds full requests and responses, including any passwords and tokens in them."
+        panel.nameFieldStringValue = session?.name ?? "Weaver Session"
+        panel.allowedContentTypes = [UTType(filenameExtension: SessionFile.fileExtension) ?? .json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let flows = flows, marks = marks.marks
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try SessionFile.encode(flows, marks: marks).write(to: url, options: .atomic) }
+            }.value
+            if case .failure(let error) = result { sessionError = error.localizedDescription }
+        }
     }
 
     // MARK: - Bypass list
@@ -311,7 +373,7 @@ final class CaptureController: ObservableObject {
 
     fileprivate func ingestStart(_ flow: Flow) {
         guard isRecording else { return }
-        flows.append(flow)
+        liveFlows.append(flow)
         bytesOut += flow.requestSize
     }
 

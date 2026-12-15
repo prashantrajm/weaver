@@ -24,6 +24,13 @@ final class IOSCaptureStore: ObservableObject {
     private var tunnelFlows: [Flow] = []     // decrypted by the packet-tunnel MITM
     private var replayFlows: [Flow] = []     // sent from the request editor
 
+    /// A saved session shown in place of live traffic, which keeps arriving
+    /// behind it.
+    @Published private(set) var session: CaptureSession?
+    @Published var sessionError: String?
+    /// Saved on disk: the tunnel's requests outlive this process.
+    let marks = FlowMarks(fileURL: URL.applicationSupportDirectory.appending(path: "marks.json"))
+
     @Published private(set) var isRunning = false
     @Published private(set) var statusMessage = "Not running"
     @Published private(set) var trustStatus: TrustEvaluator.Status = .unknown
@@ -141,7 +148,10 @@ final class IOSCaptureStore: ObservableObject {
 
     func toggleRun() { isRunning ? stop() : start() }
 
+    // Clearing acts on live traffic; it's disabled while a session is open.
+
     func clear() {
+        marks.remove((proxyFlows + tunnelFlows + replayFlows).map(\.id))
         proxyFlows.removeAll()
         tunnelFlows.removeAll()
         replayFlows.removeAll()
@@ -150,6 +160,7 @@ final class IOSCaptureStore: ObservableObject {
 
     /// Clear only the requests for one domain (keeps everything else).
     func clearDomain(_ host: String) {
+        marks.remove((proxyFlows + tunnelFlows + replayFlows).filter { $0.host == host }.map(\.id))
         proxyFlows.removeAll { $0.host == host }
         tunnelFlows.removeAll { $0.host == host }
         replayFlows.removeAll { $0.host == host }
@@ -164,9 +175,44 @@ final class IOSCaptureStore: ObservableObject {
     }
 
     private func rebuildFlows() {
+        if let session {
+            flows = session.flows
+            return
+        }
         // The tunnel also captures Weaver's own replays; show each once.
         let captured = ReplayEchoFilter.removingEchoes(from: tunnelFlows, of: replayFlows)
         flows = (captured + proxyFlows + replayFlows).sorted { $0.startedAt < $1.startedAt }
+    }
+
+    // MARK: - Sessions
+
+    /// Opens a Weaver session or HAR file picked by the user.
+    func openSession(_ url: URL) async {
+        let name = url.deletingPathExtension().lastPathComponent
+        let result = await Task.detached(priority: .userInitiated) {
+            Result {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                return try SessionFile.open(Data(contentsOf: url), name: name)
+            }
+        }.value
+        switch result {
+        case .success(let opened):
+            closeSession()
+            marks.add(opened.marks)
+            session = opened
+            rebuildFlows()
+        case .failure(let error):
+            sessionError = error.localizedDescription
+        }
+    }
+
+    func closeSession() {
+        guard let closed = session else { return }
+        session = nil
+        // Replays sent from the session stay in the live list, with their marks.
+        marks.remove(Set(closed.flows.map(\.id)).subtracting(replayFlows.map(\.id)))
+        rebuildFlows()
     }
 
     // MARK: - Replay
@@ -179,6 +225,7 @@ final class IOSCaptureStore: ObservableObject {
     func replay(_ request: ValidatedRequest) -> Flow {
         let flow = request.makeFlow()
         replayFlows.append(flow)
+        session?.flows.append(flow)   // sent while viewing a session: show it there too
         rebuildFlows()
         Task {
             let response = await RequestReplayer.send(request)
@@ -285,18 +332,6 @@ final class IOSCaptureStore: ObservableObject {
                 self.statusMessage = "Self-test failed: \(error)"
             }
         }
-    }
-
-    /// Captured session as a HAR file on disk, for the share sheet.
-    func harExportURL() -> URL? {
-        let har = HARDocument.buildHAR(flows: flows)
-        guard let data = try? JSONSerialization.data(withJSONObject: har, options: [.prettyPrinted]) else {
-            return nil
-        }
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("Weaver-Session.har")
-        try? data.write(to: url, options: .atomic)
-        return url
     }
 
     // MARK: - Event ingestion (called from EventBridge on the main actor)

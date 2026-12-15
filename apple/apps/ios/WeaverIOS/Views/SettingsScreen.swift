@@ -61,8 +61,9 @@ struct SettingsScreen: View {
                         SettingsRow(icon: "wifi", tint: .teal, title: "Wi-Fi Proxy",
                                     subtitle: store.isRunning ? "On" : "Off")
                     }
-                    if let url = store.harExportURL(), !store.flows.isEmpty {
-                        ShareLink(item: url) {
+                    if !store.flows.isEmpty {
+                        ShareLink(item: SessionExport(format: .har, flows: store.flows, marks: store.marks.marks),
+                                  preview: SharePreview("Weaver Session (HAR)")) {
                             SettingsRow(icon: "square.and.arrow.up.fill", tint: .indigo,
                                         title: "Export Session as HAR")
                         }
