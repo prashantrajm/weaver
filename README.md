@@ -29,6 +29,9 @@ Intel. The iOS app is coming soon.
 - GraphQL: requests are labeled by operation (`query GetUser`), with the
   document formatted and highlighted, variables, batches, persisted queries,
   and response `errors` called out. Filter by GraphQL or search by operation name
+- gRPC: unary and streaming calls pass through live, with each message decoded
+  (no `.proto` needed; fields are shown by number), trailers, and the call's
+  real status (`NOT_FOUND`, not HTTP 200). gRPC-Web bodies are decoded too
 - WebSocket monitor: messages live as they arrive, with direction, timestamps,
   sizes, direction and text filters, and each payload viewable as JSON, text
   or hex. GraphQL subscriptions over WebSocket are decoded
