@@ -36,6 +36,8 @@ public struct SharedFlowRecord: Codable, Identifiable, Sendable, Equatable {
     public var isWebSocket: Bool?
     public var webSocketMessages: [WebSocketMessage]?
     public var webSocketMessagesDropped: Int?
+    // Optional for the same reason; nil when there were none.
+    public var responseTrailers: [HTTPHeader]?
 
     public init(from flow: Flow) {
         self.id = flow.id
@@ -58,6 +60,7 @@ public struct SharedFlowRecord: Codable, Identifiable, Sendable, Equatable {
         self.responseHeaders = flow.responseHeaders
         self.requestBody = flow.requestBody.map { $0.prefix(Self.bodyCap) }
         self.responseBody = flow.responseBody.map { $0.prefix(Self.bodyCap) }
+        self.responseTrailers = flow.responseTrailers.isEmpty ? nil : flow.responseTrailers
         if flow.isWebSocket {
             let messages = flow.webSocketMessages
             let kept = messages.suffix(Self.webSocketMessageCap)
@@ -90,6 +93,7 @@ public struct SharedFlowRecord: Codable, Identifiable, Sendable, Equatable {
         flow.bypassed = bypassed
         flow.responseHeaders = responseHeaders
         flow.responseBody = responseBody
+        flow.responseTrailers = responseTrailers ?? []
         flow.isWebSocket = isWebSocket ?? false
         flow.webSocketMessages = webSocketMessages ?? []
         flow.webSocketMessagesDropped = webSocketMessagesDropped ?? 0

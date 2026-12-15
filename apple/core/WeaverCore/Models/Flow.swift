@@ -15,12 +15,23 @@ public final class Flow: Identifiable, @unchecked Sendable {
     public let host: String
     public let path: String
     public var requestHeaders: [HTTPHeader]
-    public var requestBody: Data?
+    /// Locked: a streaming call's bodies grow on the proxy's event loop while
+    /// the UI reads them.
+    public var requestBody: Data? {
+        get { bodyLock.withLock { storedRequestBody } }
+        set { bodyLock.withLock { storedRequestBody = newValue } }
+    }
 
     // Response (populated when it arrives)
     public var statusCode: Int?
     public var responseHeaders: [HTTPHeader]
-    public var responseBody: Data?
+    public var responseBody: Data? {
+        get { bodyLock.withLock { storedResponseBody } }
+        set { bodyLock.withLock { storedResponseBody = newValue } }
+    }
+    /// Headers sent after the body. Only captured for gRPC, which reports the
+    /// call's status there.
+    public var responseTrailers: [HTTPHeader] = []
     public var completedAt: Date?
 
     // Metadata
@@ -57,10 +68,15 @@ public final class Flow: Identifiable, @unchecked Sendable {
 
     // GraphQL, derived from the request on first use and cached per body.
     private let derivedLock = NSLock()
+    private let bodyLock = NSLock()
+    private var storedRequestBody: Data?
+    private var storedResponseBody: Data?
     private var graphQLCache: (key: Int, value: GraphQLRequest?)?
     private struct DecodeKey: Equatable { let count: Int; let encoding: String? }
     private var decodedRequestCache: (key: DecodeKey, value: DecodedBody?)?
     private var decodedResponseCache: (key: DecodeKey, value: DecodedBody?)?
+    private var grpcRequestCache: (key: DecodeKey, value: GRPCBody?)?
+    private var grpcResponseCache: (key: DecodeKey, value: GRPCBody?)?
 
     public init(
         id: UUID = UUID(),
@@ -83,7 +99,7 @@ public final class Flow: Identifiable, @unchecked Sendable {
         self.host = host
         self.path = path
         self.requestHeaders = requestHeaders
-        self.requestBody = requestBody
+        self.storedRequestBody = requestBody
         self.responseHeaders = []
         self.isTLS = isTLS
         self.clientDescription = clientDescription
@@ -157,6 +173,49 @@ public final class Flow: Identifiable, @unchecked Sendable {
         return value
     }
 
+    /// The request is a gRPC or gRPC-Web call.
+    public var isGRPC: Bool { GRPC.isGRPC(requestContentType) }
+
+    /// The gRPC messages sent, or nil if this isn't gRPC or there are none yet.
+    /// Cached per body.
+    public var grpcRequest: GRPCBody? {
+        grpcBody(isResponse: false, cache: \.grpcRequestCache)
+    }
+
+    /// The gRPC messages received; nil like `grpcRequest`.
+    public var grpcResponse: GRPCBody? {
+        grpcBody(isResponse: true, cache: \.grpcResponseCache)
+    }
+
+    /// How the gRPC call ended, or nil if it hasn't (or isn't gRPC).
+    public var grpcStatus: GRPCStatus? {
+        guard isGRPC else { return nil }
+        if let status = GRPC.status(in: responseTrailers) ?? GRPC.status(in: responseHeaders) { return status }
+        // Only gRPC-Web has it in the body; don't decode others to look.
+        return GRPC.isWeb(contentType) ? grpcResponse.flatMap { GRPC.status(in: $0.trailers) } : nil
+    }
+
+    private func grpcBody(isResponse: Bool,
+                          cache: ReferenceWritableKeyPath<Flow, (key: DecodeKey, value: GRPCBody?)?>) -> GRPCBody? {
+        let type = isResponse ? contentType : requestContentType
+        guard GRPC.isGRPC(type) else { return nil }
+        let headers = isResponse ? responseHeaders : requestHeaders
+        let encoding = headers.first { $0.name.lowercased() == "grpc-encoding" }?.value
+        let body = isResponse ? displayResponseBody : displayRequestBody
+        let key = DecodeKey(count: body?.count ?? -1, encoding: encoding)
+        derivedLock.lock()
+        if let cached = self[keyPath: cache], cached.key == key {
+            derivedLock.unlock()
+            return cached.value
+        }
+        derivedLock.unlock()
+        let value = GRPC.decode(body, contentType: type, encoding: encoding)
+        derivedLock.lock()
+        self[keyPath: cache] = (key, value)
+        derivedLock.unlock()
+        return value
+    }
+
     /// Bytes of WebSocket payload in each direction.
     public var webSocketBytes: (sent: Int, received: Int) {
         webSocketMessages.reduce(into: (0, 0)) { total, message in
@@ -167,6 +226,7 @@ public final class Flow: Identifiable, @unchecked Sendable {
     /// Coarse classification used by the type-filter tabs.
     public var kind: FlowKind {
         if isWebSocket { return .websocket }
+        if isGRPC { return .grpc }
         if graphQL != nil { return .graphql }
         guard let ct = contentType?.lowercased() else {
             return isTLS ? .https : .http
@@ -242,6 +302,7 @@ public enum FlowKind: String, CaseIterable, Sendable {
     case https = "HTTPS"
     case websocket = "WebSocket"
     case graphql = "GraphQL"
+    case grpc = "gRPC"
     case json = "JSON"
     case form = "Form"
     case xml = "XML"
