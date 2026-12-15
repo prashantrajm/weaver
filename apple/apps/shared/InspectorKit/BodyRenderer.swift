@@ -13,10 +13,6 @@ public typealias PlatformImage = UIImage
 /// the copy button produce the exact same (beautified) text.
 public enum BodyRenderer {
 
-    public static func isImage(_ contentType: String?) -> Bool {
-        (contentType ?? "").lowercased().contains("image")
-    }
-
     public static func image(from data: Data) -> PlatformImage? {
         PlatformImage(data: data)
     }

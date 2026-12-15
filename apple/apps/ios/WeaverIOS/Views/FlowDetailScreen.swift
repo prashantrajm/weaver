@@ -334,13 +334,9 @@ private struct MessageSections: View {
     private var decoding: DecodedBody? { isResponse ? flow.decodedResponseBody : flow.decodedRequestBody }
     private var contentType: String? { isResponse ? flow.contentType : flow.requestContentType }
     private var authorization: AuthorizationInfo? {
-        guard !isResponse,
-              let value = flow.requestHeaders.first(where: {
-                  $0.name.lowercased() == "authorization" || $0.name.lowercased() == "proxy-authorization"
-              })?.value
-        else { return nil }
-        return AuthorizationDecoder.decode(value)
+        isResponse ? nil : AuthorizationDecoder.decode(headers: flow.requestHeaders)
     }
+    private var cookies: [MessageCookie] { MessageCookie.cookies(in: headers) }
     private var queryItems: [(String, String)] {
         URLComponents(url: flow.url, resolvingAgainstBaseURL: false)?.queryItems?
             .map { ($0.name, $0.value ?? "") } ?? []
@@ -367,10 +363,22 @@ private struct MessageSections: View {
                     AuthorizationView(info: authorization)
                 }
             }
+            if !cookies.isEmpty {
+                DetailSection("Cookies", count: cookies.count) {
+                    KeyValueRows(pairs: cookies.map { cookie in
+                        (cookie.name, [cookie.value, cookie.attributeSummary].compactMap { $0 }.joined(separator: "\n"))
+                    })
+                }
+            }
             HeadersSection(headers: headers, raw: FlowPresentation.rawHead(flow, response: isResponse))
             if isResponse, !flow.responseTrailers.isEmpty {
                 DetailSection("Trailers", count: flow.responseTrailers.count) {
                     KeyValueRows(pairs: flow.responseTrailers.map { ($0.name, $0.value) })
+                }
+            }
+            if let fields = FormField.fields(bodyData, contentType: contentType) {
+                DetailSection("Form", count: fields.count) {
+                    KeyValueRows(pairs: fields.map { ($0.name, $0.value) })
                 }
             }
             let size = isResponse ? flow.responseSize : flow.requestSize
@@ -466,7 +474,7 @@ private struct KeyValueRows: View {
                     .contextMenu {
                         Button("Copy Value", systemImage: "doc.on.doc") { UIPasteboard.general.string = pair.1 }
                         Button("Copy Name", systemImage: "textformat") { UIPasteboard.general.string = pair.0 }
-                        Button("Copy Header", systemImage: "text.alignleft") {
+                        Button("Copy Both", systemImage: "text.alignleft") {
                             UIPasteboard.general.string = "\(pair.0): \(pair.1)"
                         }
                     }
@@ -613,8 +621,8 @@ private struct AuthorizationView: View {
 }
 
 /// Inline body preview (first lines, highlighted, line-numbered) with a button
-/// into the full-screen viewer. Images and Rive animations show inline; empty
-/// bodies say so.
+/// into the full-screen viewer. Images, media, fonts, web pages and Rive
+/// animations show inline; empty bodies say so.
 private struct BodySection: View {
     let data: Data?
     let contentType: String?
@@ -630,6 +638,8 @@ private struct BodySection: View {
     @State private var document: BodyDocument?
     /// `.riv` bytes when the body is a Rive file (possibly gzip-encoded).
     @State private var riveData: Data?
+
+    private var preview: BodyPreview? { BodyPreview.kind(data, contentType: contentType) }
 
     var body: some View {
         if let data, !data.isEmpty {
@@ -649,8 +659,8 @@ private struct BodySection: View {
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.glass)
-                    } else if BodyRenderer.isImage(contentType) {
-                        ImagePreviewCard(data: data)
+                    } else if let preview {
+                        BodyPreviewCard(kind: preview, data: data, contentType: contentType, title: title)
                     } else if let document {
                         let preview = document.preview(rows: Self.previewRows)
                         BodyLinesView(rows: preview.rows, lineCount: document.lineCount)
@@ -691,26 +701,6 @@ private struct BodySection: View {
             DetailSection("Body") {
                 Text("No body").font(.caption).foregroundStyle(.tertiary)
             }
-        }
-    }
-}
-
-private struct ImagePreviewCard: View {
-    let data: Data?
-    var body: some View {
-        if let data, let image = BodyRenderer.image(from: data) {
-            VStack(spacing: 6) {
-                Image(uiImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                Text("\(Int(image.size.width))×\(Int(image.size.height)) · \(FlowPresentation.byteString(data.count))")
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(.secondary)
-            }
-            .padding(12)
-            .glassEffect(.regular, in: .rect(cornerRadius: 16))
-        } else {
-            EmptyCard(text: "Not a previewable image")
         }
     }
 }
