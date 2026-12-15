@@ -32,12 +32,15 @@ public struct BodyDocument: Sendable {
 
     public static let maxRowCharacters = 1_000
 
-    public init(text: String, language: SyntaxLanguage) {
+    /// - Parameter linesPerRow: put several lines in each row, so text can be
+    ///   selected across them; `lineNumber` and `lineCount` then count rows.
+    public init(text: String, language: SyntaxLanguage, linesPerRow: Int = 1,
+                maxRowCharacters: Int = Self.maxRowCharacters) {
         self.text = text
         self.language = language
-        let ranges = BodyRenderer.chunkRanges(in: text, maxLines: 1, maxCharacters: Self.maxRowCharacters)
+        let ranges = BodyRenderer.chunkRanges(in: text, maxLines: linesPerRow, maxCharacters: maxRowCharacters)
         let runs = SyntaxHighlighter.highlightedChunks(text, language: language,
-                                                        maxLines: 1, maxCharacters: Self.maxRowCharacters)
+                                                        maxLines: linesPerRow, maxCharacters: maxRowCharacters)
         var rows: [Row] = []
         rows.reserveCapacity(ranges.count)
         var line = 0
@@ -70,6 +73,15 @@ public struct BodyDocument: Sendable {
             }
         }
         return result
+    }
+
+    /// How far down its row a match is, 0 to 1. Scrolling that point of a
+    /// many-line row to the same point of the window keeps the match in view.
+    public func verticalPosition(of match: Match) -> Double {
+        let text = rows[match.row].text
+        let total = text.count(where: { $0 == "\n" }) + 1
+        let before = text.prefix(match.range.lowerBound).count(where: { $0 == "\n" })
+        return (Double(before) + 0.5) / Double(total)
     }
 
     /// The first `count` rows (an inline preview), and whether more exist.

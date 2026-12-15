@@ -6,7 +6,7 @@ import InspectorKit
 /// Full-screen body viewer, pushed from a request's Body section.
 ///
 /// - **Body**: pretty-printed, syntax-highlighted, line-numbered.
-/// - **Tree** (JSON only): the collapsible `JSONTreeViewModel` tree.
+/// - **Tree** (JSON and XML): the collapsible `JSONTreeViewModel` tree.
 /// - **Raw**: the body exactly as captured, highlighted and line-numbered.
 ///
 /// Search works in every mode: Body/Raw highlight each match and step through
@@ -48,7 +48,7 @@ struct BodyViewerScreen: View {
     }
 
     private var modes: [Mode] {
-        BodyRenderer.looksLikeJSON(data, contentType: contentType) ? Mode.allCases : [.body, .raw]
+        BodyTree.format(data, contentType: contentType) != nil ? Mode.allCases : [.body, .raw]
     }
 
     private var document: BodyDocument? { documents[mode] }
@@ -102,7 +102,7 @@ struct BodyViewerScreen: View {
             case .ready(let model):
                 JSONTreeScreenList(model: model)
             case .invalid(let reason):
-                ContentUnavailableView("Not valid JSON", systemImage: "curlybraces",
+                ContentUnavailableView("Couldn't Read the Structure", systemImage: "curlybraces",
                                        description: Text("\(reason). The body may have been cut off at the capture size limit; Body and Raw still show it."))
             }
         case .body, .raw:
@@ -200,11 +200,13 @@ struct BodyViewerScreen: View {
         switch mode {
         case .tree:
             guard case .loading = tree else { return }
-            let data = data
-            let result = await Task.detached(priority: .userInitiated) { Result { try JSONValue.parse(data) } }.value
+            let (data, contentType) = (data, contentType)
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try BodyTree.parse(data, contentType: contentType) }
+            }.value
             switch result {
-            case .success(let root):
-                let model = JSONTreeViewModel(root: root)
+            case .success(let parsed):
+                let model = JSONTreeViewModel(tree: parsed)
                 model.searchText = query
                 tree = .ready(model)
             case .failure(let error):
@@ -327,8 +329,8 @@ private struct JSONTreeRowView: View {
                 .rotationEffect(.degrees(row.isExpanded ? 90 : 0))
                 .opacity(row.isContainer ? 1 : 0)
                 .frame(width: 12)
-            if let label = row.label {
-                Text(row.isArrayElement ? label : JSONValue.quotedKey(label))
+            if let label = row.displayLabel {
+                Text(label)
                     .foregroundStyle(row.isArrayElement ? Color.secondary : SyntaxTheme.key)
                 Text(":").foregroundStyle(.secondary)
             }

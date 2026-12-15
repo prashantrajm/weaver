@@ -23,9 +23,14 @@ Intel. The iOS app is coming soon.
 - Traffic grouped by client app and by domain, with live filtering and search.
   On the Mac itself, apps are identified by their actual process (Safari,
   Chrome, curl…) with real icons, not guessed from the User-Agent
-- Request/response inspector with syntax-highlighted, collapsible bodies
-- Image previews, and animated previews of Rive (`.riv`) files with artboard
-  and state machine switching
+- Request/response inspector with cookies, form fields (including uploads) and
+  decoded Authorization headers laid out separately
+- Syntax-highlighted JSON and XML, as text or a collapsible tree, with search
+  inside the body
+- Previews of images, SVG, video, audio, fonts and HTML pages. Pages are drawn
+  with scripts and network access off, so previewing never sends a request
+- Animated previews of Rive (`.riv`) files with artboard and state machine
+  switching
 - GraphQL: requests are labeled by operation (`query GetUser`), with the
   document formatted and highlighted, variables, batches, persisted queries,
   and response `errors` called out. Filter by GraphQL or search by operation name

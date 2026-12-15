@@ -22,49 +22,135 @@ struct BodyView: View {
         let raw: Bool
     }
 
-    @State private var rendered: (key: Key, chunks: [AttributedString])?
+    private struct SearchKey: Equatable {
+        let query: String
+        let key: Key?
+    }
+
+    @State private var rendered: (key: Key, document: BodyDocument)?
+    @State private var query = ""
+    @State private var matches: [BodyDocument.Match] = []
+    @State private var currentMatch = 0
 
     var body: some View {
         if let data, !data.isEmpty {
             let key = Key(data: data, contentType: contentType, raw: raw)
-            Group {
+            VStack(spacing: 0) {
+                FindBar(query: $query, prompt: "Find in body",
+                        status: matches.isEmpty ? "No matches" : "\(currentMatch + 1) of \(matches.count)",
+                        canStep: !matches.isEmpty, step: step)
+                Divider()
                 if let rendered, rendered.key == key {
-                    ScrollView([.horizontal, .vertical]) {
-                        LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(rendered.chunks.indices, id: \.self) { index in
-                                Text(rendered.chunks[index])
-                                    .font(.system(size: 11, design: .monospaced))
-                                    .textSelection(.enabled)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        }
-                        .padding(10)
-                    }
+                    text(rendered.document)
                 } else {
                     ProgressView()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             .task(id: key) {
-                let chunks = await Task.detached(priority: .userInitiated) {
+                let document = await Task.detached(priority: .userInitiated) {
                     let text = BodyRenderer.text(key.data, contentType: key.contentType, raw: key.raw)
-                    let language = SyntaxLanguage.detect(contentType: key.contentType, text: text)
-                    return SyntaxHighlighter.highlightedChunks(text, language: language)
-                        .map(SyntaxTheme.attributed)
+                    return BodyDocument(text: text,
+                                        language: SyntaxLanguage.detect(contentType: key.contentType, text: text),
+                                        linesPerRow: BodyRenderer.defaultChunkLines,
+                                        maxRowCharacters: BodyRenderer.defaultChunkCharacters)
                 }.value
-                rendered = (key, chunks)
+                guard !Task.isCancelled else { return }
+                matches = []
+                rendered = (key, document)
             }
+            .task(id: SearchKey(query: query, key: rendered?.key)) { await search() }
         } else {
             EmptyPane(text: "No body")
         }
     }
+
+    private func text(_ document: BodyDocument) -> some View {
+        let byRow = Dictionary(grouping: matches, by: \.row)
+        let current = matches.indices.contains(currentMatch) ? matches[currentMatch] : nil
+        return GeometryReader { pane in ScrollViewReader { proxy in
+            ScrollView([.horizontal, .vertical]) {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(document.rows) { row in
+                        Text(SyntaxTheme.attributed(row.runs, matches: byRow[row.id]?.map(\.range) ?? [],
+                                                    current: current?.row == row.id ? current?.range : nil))
+                            .font(.system(size: 11, design: .monospaced))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .id(row.id)
+                    }
+                }
+                .padding(10)
+                .frame(minWidth: pane.size.width, alignment: .leading)
+            }
+            .onChange(of: current) { _, match in
+                guard let match else { return }
+                proxy.scrollTo(match.row, anchor: UnitPoint(x: 0, y: document.verticalPosition(of: match)))
+            }
+        } }
+    }
+
+    private func step(_ delta: Int) {
+        guard !matches.isEmpty else { return }
+        currentMatch = (currentMatch + delta + matches.count) % matches.count
+    }
+
+    private func search() async {
+        guard let document = rendered?.document, !query.isEmpty else {
+            matches = []
+            return
+        }
+        // Debounce typing; .task(id:) cancels this when the query changes.
+        try? await Task.sleep(for: .milliseconds(150))
+        guard !Task.isCancelled else { return }
+        let found = await Task.detached(priority: .userInitiated) { [query] in document.matches(of: query) }.value
+        guard !Task.isCancelled else { return }
+        currentMatch = 0
+        matches = found
+    }
 }
 
-/// Collapsible, colored JSON tree (Tree tab). Parsing runs off the main thread;
+/// Search field over a body, with the match count and previous / next.
+private struct FindBar: View {
+    @Binding var query: String
+    let prompt: String
+    let status: String
+    var canStep = false
+    /// Nil where matches are filtered rather than stepped through.
+    var step: ((Int) -> Void)?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField(prompt, text: $query)
+                .textFieldStyle(.plain)
+                .onSubmit { step?(1) }
+                .onExitCommand { query = "" }
+            if !query.isEmpty {
+                Text(status).foregroundStyle(.secondary).monospacedDigit().fixedSize()
+                if let step {
+                    Group {
+                        Button("Previous Match", systemImage: "chevron.up") { step(-1) }.help("Previous match")
+                        Button("Next Match", systemImage: "chevron.down") { step(1) }.help("Next match")
+                    }
+                    .disabled(!canStep)
+                }
+                Button("Clear Search", systemImage: "xmark.circle.fill") { query = "" }.help("Clear")
+            }
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .font(.system(size: 11))
+        .padding(.horizontal, 10).padding(.vertical, 5)
+    }
+}
+
+/// Collapsible, colored JSON or XML tree (Tree tab). Parsing runs off the main thread;
 /// rows come from the shared `JSONTreeViewModel` and render lazily. Click a
 /// container to fold it; right-click a row to copy its value, path or key.
 struct JSONTreeView: View {
     let data: Data?
+    var contentType: String? = nil
 
     private enum Phase {
         case loading
@@ -82,16 +168,16 @@ struct JSONTreeView: View {
             case .ready(let model):
                 JSONTreeList(model: model)
             case .invalid(let reason):
-                EmptyPane(text: "Not valid JSON (\(reason)). The body may have been cut off at the capture size limit; Body and Raw still show it.")
+                EmptyPane(text: "Couldn't read the structure (\(reason)). The body may have been cut off at the capture size limit; Body and Raw still show it.")
             }
         }
         .task(id: data) {
             guard let data else { phase = .invalid("empty body"); return }
-            let result = await Task.detached(priority: .userInitiated) {
-                Result { try JSONValue.parse(data) }
+            let result = await Task.detached(priority: .userInitiated) { [contentType] in
+                Result { try BodyTree.parse(data, contentType: contentType) }
             }.value
             switch result {
-            case .success(let root): phase = .ready(JSONTreeViewModel(root: root))
+            case .success(let tree): phase = .ready(JSONTreeViewModel(tree: tree))
             case .failure(let error): phase = .invalid(String(describing: error))
             }
         }
@@ -103,15 +189,21 @@ private struct JSONTreeList: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            FindBar(query: $model.searchText, prompt: "Find keys and values",
+                    status: model.matchCount == 1 ? "1 match" : "\(model.matchCount) matches")
+            Divider()
             HStack(spacing: 8) {
                 Button("Expand All") { model.expandAll() }
                 Button("Collapse All") { model.collapseAll() }
                 Spacer()
             }
             .controlSize(.small)
+            .disabled(model.isSearching)
             .padding(.horizontal, 10).padding(.vertical, 5)
             Divider()
-            ScrollView([.horizontal, .vertical]) {
+            // Vertical only: in a two-way scroll view a lazy stack is as narrow
+            // as its first row, and every other row wraps to that.
+            ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(model.rows) { row in
                         JSONTreeRowView(row: row)
@@ -148,8 +240,8 @@ private struct JSONTreeRowView: View {
                 .rotationEffect(.degrees(row.isExpanded ? 90 : 0))
                 .opacity(row.isContainer ? 1 : 0)
                 .frame(width: 10)
-            if let label = row.label {
-                Text(row.isArrayElement ? label : JSONValue.quotedKey(label))
+            if let label = row.displayLabel {
+                Text(label)
                     .foregroundStyle(row.isArrayElement ? Color.secondary : SyntaxTheme.key)
                 Text(":").foregroundStyle(.secondary)
             }
@@ -162,6 +254,7 @@ private struct JSONTreeRowView: View {
         .padding(.leading, CGFloat(row.depth) * 14)
         .padding(.vertical, 2)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(row.isMatch ? SyntaxTheme.matchBackground : .clear, in: .rect(cornerRadius: 3))
     }
 }
 
@@ -179,7 +272,7 @@ struct ImagePreviewView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .padding(10)
                 }
-                Text("\(Int(image.size.width))×\(Int(image.size.height)) · \(byteString(data.count))")
+                Text(BodyPreview.imageCaption(data))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .padding(.bottom, 6)
@@ -187,11 +280,5 @@ struct ImagePreviewView: View {
         } else {
             EmptyPane(text: "Not a previewable image")
         }
-    }
-
-    private func byteString(_ bytes: Int) -> String {
-        if bytes < 1024 { return "\(bytes) B" }
-        if bytes < 1024 * 1024 { return String(format: "%.1f KB", Double(bytes) / 1024) }
-        return String(format: "%.1f MB", Double(bytes) / (1024 * 1024))
     }
 }

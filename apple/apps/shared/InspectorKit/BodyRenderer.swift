@@ -13,10 +13,6 @@ public typealias PlatformImage = UIImage
 /// the copy button produce the exact same (beautified) text.
 public enum BodyRenderer {
 
-    public static func isImage(_ contentType: String?) -> Bool {
-        (contentType ?? "").lowercased().contains("image")
-    }
-
     public static func image(from data: Data) -> PlatformImage? {
         PlatformImage(data: data)
     }
@@ -30,19 +26,35 @@ public enum BodyRenderer {
         if !raw, ct.contains("json"), let pretty = prettyJSON(data) {
             return pretty
         }
-        if ct.contains("graphql"), !ct.contains("json"), let text = String(data: data, encoding: .utf8) {
+        if ct.contains("graphql"), !ct.contains("json"), let text = decodeText(data, contentType: contentType) {
             return raw ? text : GraphQL.format(text)
         }
         if !raw, ct.contains("xml") || ct.contains("html"),
-           let text = String(data: data, encoding: .utf8) {
-            return prettyXML(text)
+           let text = decodeText(data, contentType: contentType) {
+            return prettyXML(text, isHTML: ct.contains("html"))
         }
         if ct.contains("json") || ct.contains("xml") || ct.contains("text")
             || ct.contains("javascript") || ct.contains("html") || ct.contains("form")
-            || ct.isEmpty {
-            if let text = String(data: data, encoding: .utf8) { return text }
+            || ct.contains("mpegurl") || ct.isEmpty {
+            if let text = decodeText(data, contentType: contentType) { return text }
         }
         return hexDump(data)
+    }
+
+    /// The body as text: UTF-8, else the charset the content type names. A body
+    /// cut off at the capture limit may end inside a character, which is dropped.
+    static func decodeText(_ data: Data, contentType: String?) -> String? {
+        let declared = FormField.parameter("charset", in: contentType ?? "").flatMap { name -> String.Encoding? in
+            let encoding = CFStringConvertIANACharSetNameToEncoding(name as CFString)
+            guard encoding != kCFStringEncodingInvalidId else { return nil }
+            return String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(encoding))
+        }
+        let isWide = declared.map { [.utf16, .utf16LittleEndian, .utf16BigEndian, .utf32].contains($0) } ?? false
+        if isWide, let declared, let text = String(data: data, encoding: declared) { return text }
+        if let text = String(data: data, encoding: .utf8) { return text }
+        if let declared, declared != .utf8 { return String(data: data, encoding: declared) }
+        guard let lead = data.suffix(3).lastIndex(where: { $0 >= 0xC2 }), lead > data.startIndex else { return nil }
+        return String(data: data[..<lead], encoding: .utf8)
     }
 
     /// Splits rendered body text into pieces small enough to draw as separate
@@ -128,21 +140,71 @@ public enum BodyRenderer {
 
     /// Lightweight XML/HTML indenter — enough to make a one-line document
     /// readable without pulling in a full parser.
-    private static func prettyXML(_ input: String) -> String {
-        let normalized = input.replacingOccurrences(of: ">\\s*<", with: "><", options: .regularExpression)
+    private static func prettyXML(_ input: String, isHTML: Bool) -> String {
+        let normalized = input.replacingOccurrences(of: ">\\s*<", with: ">\n<", options: .regularExpression)
         var out = ""
         var indent = 0
-        let tokens = normalized.replacingOccurrences(of: "><", with: ">\n<").split(separator: "\n")
-        for raw in tokens {
+        for raw in normalized.split(separator: "\n") {
             let line = raw.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("</") { indent = max(0, indent - 1) }
-            out += String(repeating: "  ", count: indent) + line + "\n"
-            let isSelfContained = line.contains("</") || line.hasSuffix("/>")
-                || line.hasPrefix("<?") || line.hasPrefix("<!")
-            if line.hasPrefix("<"), !line.hasPrefix("</"), !isSelfContained { indent += 1 }
+            let (leadingCloses, depth) = tagBalance(line, isHTML: isHTML)
+            out += String(repeating: "  ", count: max(0, indent - leadingCloses)) + line + "\n"
+            indent = max(0, indent + depth)
         }
         return out.trimmingCharacters(in: .newlines)
     }
+
+    /// How many tags a line closes before anything else (they belong to lines
+    /// above, so they move this line too), and opens minus closes overall.
+    /// Reads bytes because a page has tens of thousands of lines.
+    private static func tagBalance(_ line: String, isHTML: Bool) -> (leadingCloses: Int, depth: Int) {
+        let bytes = Array(line.utf8)
+        var leadingCloses = 0, depth = 0, atStart = true
+        var i = 0
+        while let open = bytes[i...].firstIndex(of: UInt8(ascii: "<")), open + 1 < bytes.count {
+            if open > i { atStart = false }
+            let isClose = bytes[open + 1] == UInt8(ascii: "/")
+            let nameStart = open + (isClose ? 2 : 1)
+            guard nameStart < bytes.count, isNameStart(bytes[nameStart]) else {
+                i = open + 1
+                atStart = false
+                continue
+            }
+            // Find the end of the tag, skipping quoted attribute values.
+            var end = nameStart, quote: UInt8?
+            while end < bytes.count {
+                let byte = bytes[end]
+                if quote != nil {
+                    if byte == quote { quote = nil }
+                } else if byte == UInt8(ascii: "\"") || byte == UInt8(ascii: "'") {
+                    quote = byte
+                } else if byte == UInt8(ascii: ">") {
+                    break
+                }
+                end += 1
+            }
+            guard end < bytes.count else { break }
+            if isClose {
+                depth -= 1
+                if atStart { leadingCloses += 1 }
+            } else {
+                atStart = false
+                let name = bytes[nameStart..<end].prefix { $0 > 0x20 && $0 != UInt8(ascii: "/") }
+                let isVoid = isHTML && voidElements.contains(String(decoding: name, as: UTF8.self).lowercased())
+                if bytes[end - 1] != UInt8(ascii: "/"), !isVoid { depth += 1 }
+            }
+            i = end + 1
+        }
+        return (leadingCloses, depth)
+    }
+
+    private static func isNameStart(_ byte: UInt8) -> Bool {
+        (0x61...0x7A).contains(byte | 0x20) || byte == UInt8(ascii: "_") || byte >= 0x80
+    }
+
+    /// HTML elements that never have a closing tag.
+    private static let voidElements: Set<String> = [
+        "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr",
+    ]
 
     private static func hexDump(_ data: Data) -> String {
         var lines: [String] = []
