@@ -21,11 +21,22 @@ struct WeaverApp: App {
         Window("Weaver", id: "main") {
             ContentView()
                 .environmentObject(controller)
+                .environmentObject(controller.marks)
                 .frame(minWidth: 1100, minHeight: 700)
         }
         .windowStyle(.titleBar)
         .commands {
-            CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .newItem) {
+                Button("Open Session or HAR…", action: controller.openSessionPanel)
+                    .keyboardShortcut("o")
+            }
+            CommandGroup(replacing: .saveItem) {
+                Button("Save Session…", action: controller.saveSessionPanel)
+                    .keyboardShortcut("s")
+                    .disabled(controller.flows.isEmpty)
+                Button("Close Session", action: controller.closeSession)
+                    .disabled(controller.session == nil)
+            }
         }
     }
 }

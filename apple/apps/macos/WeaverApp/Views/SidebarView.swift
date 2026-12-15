@@ -7,6 +7,7 @@ import InspectorKit
 /// state live in `InspectorViewModel`; this view renders them.
 struct SidebarView: View {
     @EnvironmentObject var controller: CaptureController
+    @EnvironmentObject var marks: FlowMarks
     @ObservedObject var model: InspectorViewModel
 
     var body: some View {
@@ -19,6 +20,8 @@ struct SidebarView: View {
         )) {
             Label("All Traffic", systemImage: "globe")
                 .tag(SidebarSelection.allTraffic)
+            rowLabel("Marked", count: controller.flows.count { marks.isMarked($0.id) }, icon: "pin")
+                .tag(SidebarSelection.marked)
 
             Section("Apps") {
                 ForEach(apps) { item in
@@ -29,6 +32,7 @@ struct SidebarView: View {
                                 controller.clearApp(item.name)
                                 if model.sidebarSelection == .app(item.name) { model.sidebarSelection = .allTraffic }
                             }
+                            .disabled(controller.session != nil)
                         }
                 }
             }
@@ -42,6 +46,7 @@ struct SidebarView: View {
                                 controller.clearDomain(item.name)
                                 if model.sidebarSelection == .domain(item.name) { model.sidebarSelection = .allTraffic }
                             }
+                            .disabled(controller.session != nil)
                             Button("Bypass \(item.name)") { controller.addBypass(item.name) }
                         }
                 }
