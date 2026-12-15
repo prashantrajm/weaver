@@ -32,13 +32,12 @@ struct FlowDetailScreen: View {
     private var flow: Flow? { store.flows.first { $0.id == currentID } }
 
     /// Requests on the same host, in list order (matching the domain screen,
-    /// including its type filter), for previous / next.
+    /// including its filters), for previous / next.
     private var siblings: [Flow.ID] {
         guard let host = flow?.host else { return [] }
         return marks.pinnedFirst(store.flows.filter { candidate in
             guard candidate.host == host else { return false }
-            guard let typeFilter = inspector.typeFilter else { return true }
-            return candidate.kind == typeFilter || candidate.id == currentID
+            return inspector.passesFilters(candidate) || candidate.id == currentID
         }).map(\.id)
     }
 

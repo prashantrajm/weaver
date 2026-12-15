@@ -9,24 +9,21 @@ import InspectorKit
 ///
 /// Searchable across this host's requests: URL (with method and status code)
 /// by default, or headers, bodies, or everything via the search scopes. Body
-/// searches run off the main thread.
+/// searches run off the main thread. Starts with the home list's search, so the
+/// requests that put this host in its results are the ones shown.
 struct DomainRequestsScreen: View {
     @EnvironmentObject var store: IOSCaptureStore
     @EnvironmentObject var inspector: InspectorViewModel
     @EnvironmentObject var marks: FlowMarks
     let selection: SidebarSelection
 
-    @State private var query = ""
-    @State private var scope: FlowSearchScope = .url
-    /// Result of the last background (header/body) search; nil until it lands.
-    @State private var backgroundMatches: Set<Flow.ID>?
+    @StateObject private var search = FlowSearchModel()
+    @State private var tookHomeSearch = false
     /// The flow whose request is open in the editor sheet.
     @State private var editing: Flow?
     @State private var editingNote: Flow?
     /// Bumped on each resend, for haptic feedback.
     @State private var resendCount = 0
-
-    private var trimmedQuery: String { query.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
         List {
@@ -70,17 +67,26 @@ struct DomainRequestsScreen: View {
         .sensoryFeedback(.success, trigger: resendCount)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
-                    prompt: "Search \(scope.rawValue.lowercased())")
-        .searchScopes($scope, activation: .onSearchPresentation) {
+        .searchable(text: $search.query, placement: .navigationBarDrawer(displayMode: .always),
+                    prompt: "Search \(search.scope == .url ? "URL, method, status" : search.scope.rawValue.lowercased())")
+        .searchScopes($search.scope, activation: .onSearchPresentation) {
             ForEach(FlowSearchScope.allCases) { Text($0.rawValue).tag($0) }
         }
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
-        .task(id: BackgroundSearchKey(query: trimmedQuery, scope: scope, flowIDs: flows.map(\.id))) {
-            await runBackgroundSearch()
+        .task(id: search.key(for: flows)) { await search.update(flows) }
+        .onAppear {
+            guard !tookHomeSearch else { return }
+            tookHomeSearch = true
+            search.query = inspector.searchText
+            search.scope = inspector.searchScope
         }
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                FilterButton(filter: $inspector.filter, flows: store.flows)
+                    .labelStyle(.iconOnly)
+                    .tint(inspector.filter.isActive ? .accentColor : nil)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 if case .domain(let host) = selection {
                     Button("Clear", systemImage: "trash", role: .destructive) {
@@ -91,58 +97,24 @@ struct DomainRequestsScreen: View {
             }
         }
         .overlay {
-            if flows.isEmpty {
-                ContentUnavailableView("No requests", systemImage: "tray",
-                                       description: Text("Nothing matches the current filter here yet."))
-            } else if !trimmedQuery.isEmpty, visibleFlows.isEmpty, !isSearchPending {
-                ContentUnavailableView.search(text: trimmedQuery)
+            if visibleFlows.isEmpty {
+                if search.isSearching {
+                    ProgressView("Searching…")
+                } else if inspector.hasFilters || !search.trimmedQuery.isEmpty {
+                    NoMatchesView {
+                        inspector.clearFilters()
+                        search.query = ""
+                    }
+                } else {
+                    ContentUnavailableView("No requests", systemImage: "tray",
+                                           description: Text("Nothing has been captured here yet."))
+                }
             }
         }
     }
 
-    // MARK: - Search
-
-    private struct BackgroundSearchKey: Equatable {
-        let query: String
-        let scope: FlowSearchScope
-        let flowIDs: [Flow.ID]
-    }
-
-    private var isSearchPending: Bool {
-        !trimmedQuery.isEmpty && scope.isExpensive && backgroundMatches == nil
-    }
-
-    /// `flows` narrowed by the search. URL search is cheap and runs inline;
-    /// header/body search uses the background result (all rows stay visible
-    /// until the first one arrives).
-    private var visibleFlows: [Flow] {
-        guard !trimmedQuery.isEmpty else { return flows }
-        if scope.isExpensive {
-            guard let backgroundMatches else { return flows }
-            return flows.filter { backgroundMatches.contains($0.id) || (scope == .all && noteMatches($0)) }
-        }
-        return flows.filter {
-            FlowSearch.matches($0, query: trimmedQuery, scope: scope) || (scope == .url && noteMatches($0))
-        }
-    }
-
-    private func noteMatches(_ flow: Flow) -> Bool { marks.noteMatches(flow.id, query: trimmedQuery) }
-
-    private func runBackgroundSearch() async {
-        guard !trimmedQuery.isEmpty, scope.isExpensive else {
-            backgroundMatches = nil
-            return
-        }
-        // Debounce typing; .task(id:) cancels this when the inputs change.
-        try? await Task.sleep(for: .milliseconds(200))
-        guard !Task.isCancelled else { return }
-        let snapshot = flows, query = trimmedQuery, scope = scope
-        let ids = await Task.detached(priority: .userInitiated) {
-            FlowSearch.matchingIDs(snapshot, query: query, scope: scope)
-        }.value
-        guard !Task.isCancelled else { return }
-        backgroundMatches = ids
-    }
+    /// `flows` narrowed by the search.
+    private var visibleFlows: [Flow] { flows.filter { search.matches($0, marks: marks) } }
 
     private var title: String {
         switch selection {
@@ -161,10 +133,7 @@ struct DomainRequestsScreen: View {
             case .app(let name): return flow.appDisplayName == name
             case .domain(let host): return flow.host == host
             }
-        }.filter { flow in
-            guard let typeFilter = inspector.typeFilter else { return true }
-            return flow.kind == typeFilter
-        })
+        }.filter(inspector.passesFilters))
     }
 }
 

@@ -22,14 +22,22 @@ struct TrafficScreen: View {
             content
             .navigationTitle("Traffic")
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $inspector.searchText, prompt: "Search URL, method, host")
+            .searchable(text: $inspector.searchText, prompt: "Search requests")
+            .searchScopes($inspector.searchScope, activation: .onSearchPresentation) {
+                ForEach(FlowSearchScope.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .task(id: inspector.search.key(for: store.flows)) {
+                await inspector.search.update(store.flows)
+            }
             .toolbar { toolbarContent }
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
                     if let session = store.session {
                         SessionBanner(session: session, close: store.closeSession)
                     }
-                    FilterChipBar(selection: $inspector.typeFilter)
+                    FilterChipBar(selection: $inspector.typeFilter, filter: $inspector.filter, flows: store.flows)
                 }
             }
             .navigationDestination(for: SidebarSelection.self) { selection in
@@ -62,7 +70,8 @@ struct TrafficScreen: View {
     }
 
     private var tunnelRecords: [TunnelCaptureRecord] {
-        guard store.session == nil else { return [] }
+        // These have no method, status or body to filter on.
+        guard store.session == nil, !inspector.filter.isActive else { return [] }
         // 443/TCP is shown decrypted in the request list, so keep only the rest
         // here (DNS, QUIC, plain HTTP, other TCP) to avoid duplicating rows.
         let base = captures.records.filter { !($0.proto == "TCP" && $0.port == 443) }
@@ -73,14 +82,14 @@ struct TrafficScreen: View {
 
     private var filtered: [Flow] {
         // Domain list *is* the selector, so ignore sidebarSelection here; honor
-        // only the type filter and search text. `filtered(_:)` already applies
-        // both, and the home tab always keeps sidebarSelection == .allTraffic.
+        // only the filters and search. `filtered(_:)` already applies them,
+        // and the home tab always keeps sidebarSelection == .allTraffic.
         inspector.filtered(store.flows, marks: marks)
     }
 
     @ViewBuilder
     private var content: some View {
-        if store.flows.isEmpty && tunnelRecords.isEmpty {
+        if store.flows.isEmpty && tunnelRecords.isEmpty && !isNarrowed {
             ScrollView {
                 VStack(spacing: 16) {
                     EmptyCaptureState(isRunning: tunnel.isActive || store.isRunning)
@@ -136,7 +145,22 @@ struct TrafficScreen: View {
                 }
             }
             .listStyle(.plain)
+            .overlay {
+                if filtered.isEmpty, tunnelRecords.isEmpty {
+                    if inspector.search.isSearching {
+                        ProgressView("Searching…")
+                    } else {
+                        NoMatchesView(clear: inspector.clearFilters)
+                    }
+                }
+            }
         }
+    }
+
+    /// Something other than a lack of traffic can be why the list is empty.
+    private var isNarrowed: Bool {
+        (!store.flows.isEmpty || !captures.records.isEmpty)
+            && (inspector.hasFilters || !inspector.search.trimmedQuery.isEmpty)
     }
 
     @ToolbarContentBuilder

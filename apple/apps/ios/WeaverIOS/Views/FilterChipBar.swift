@@ -4,13 +4,15 @@ import WeaverCore
 import InspectorKit
 
 /// Content-type filter chips in a horizontally scrollable row
-/// (All · HTTP · HTTPS · WebSocket · GraphQL · JSON · …). One tap narrows the list; a
+/// after a button for the other filters (All · HTTP · HTTPS · WebSocket · GraphQL · JSON · …). One tap narrows the list; a
 /// second tap on the active chip clears it. The chips are custom app chrome, so
 /// they get a real Liquid Glass treatment grouped in one `GlassEffectContainer`
 /// (a shared container is a correctness rule — separate ones can't sample each
 /// other's glass and refract inconsistently).
 struct FilterChipBar: View {
     @Binding var selection: FlowKind?
+    @Binding var filter: FlowFilter
+    let flows: [Flow]
 
     private let kinds: [FlowKind] = [
         .http, .https, .websocket, .graphql, .grpc, .json, .form, .xml, .js, .css, .document, .media,
@@ -20,6 +22,11 @@ struct FilterChipBar: View {
         ScrollView(.horizontal, showsIndicators: false) {
             GlassEffectContainer(spacing: 8) {
                 HStack(spacing: 8) {
+                    FilterButton(filter: $filter, flows: flows, isChip: true)
+                        .font(.subheadline.weight(.medium))
+                        .buttonStyle(.glass)
+                        .tint(filter.isActive ? .accentColor : nil)
+                        .buttonBorderShape(.capsule)
                     chip(title: "All", isSelected: selection == nil) { selection = nil }
                     ForEach(kinds, id: \.self) { kind in
                         chip(title: kind.rawValue, isSelected: selection == kind) {
