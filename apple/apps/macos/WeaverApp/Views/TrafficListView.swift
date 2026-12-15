@@ -6,7 +6,7 @@ import InspectorKit
 struct TypeFilterTabs: View {
     @Binding var selection: FlowKind?
 
-    private let kinds: [FlowKind] = [.http, .https, .websocket, .graphql, .json, .form, .xml, .js, .css, .document, .media]
+    private let kinds: [FlowKind] = [.http, .https, .websocket, .graphql, .grpc, .json, .form, .xml, .js, .css, .document, .media]
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -96,6 +96,11 @@ struct TrafficListView: View {
                         .font(.system(size: 10, weight: .bold, design: .monospaced))
                         .foregroundStyle(.orange)
                         .help("Client rejected our certificate — likely pinning or CA not trusted on the device")
+                } else if let status = GRPCPresentation.failure(flow) {
+                    Text(status.name)
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(GRPCPresentation.statusColor(status))
+                        .help(status.message ?? "gRPC status \(status.code)")
                 } else if let code = flow.statusCode {
                     Text("\(code)")
                         .font(.system(size: 11, design: .monospaced))
