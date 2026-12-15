@@ -13,22 +13,30 @@ public struct JSONTreeRow: Identifiable, Sendable, Equatable {
     public let isArrayElement: Bool
     public let value: JSONValue
     public let isExpanded: Bool
-    /// JavaScript-style path, e.g. `$.data[3].owner["e-mail"]`.
+    /// JavaScript-style path, e.g. `$.data[3].owner["e-mail"]`, or an XPath.
     public let path: String
+    public var format: BodyTree.Format = .json
     /// True when the row's key or value matches the active search.
     public var isMatch: Bool = false
 
     public var isContainer: Bool { value.isContainer }
 
+    /// `label` as drawn: JSON keys are quoted.
+    public var displayLabel: String? {
+        isArrayElement || format == .xml ? label : label.map(JSONValue.quotedKey)
+    }
+
     /// What to show after the key: a scalar's value, or a container summary.
     public var summary: String {
         switch value {
+        case .object(let m) where format == .xml: return m.count == 1 ? "(1 item)" : "(\(m.count) items)"
         case .object(let m): return m.isEmpty ? "{}" : "{\(m.count) \(m.count == 1 ? "key" : "keys")}"
         case .array(let e): return e.isEmpty ? "[]" : "[\(e.count) \(e.count == 1 ? "item" : "items")]"
         case .string(let s):
             // Long strings are cut for the row; Copy Value gives the full text.
             let limit = 300
             let shown = s.count > limit ? String(s.prefix(limit)) + "…" : s
+            if format == .xml { return shown }
             return JSONValue.quoted(shown)
         case .number(let n): return n
         case .bool(let b): return b ? "true" : "false"
@@ -47,7 +55,7 @@ public struct JSONTreeRow: Identifiable, Sendable, Equatable {
     }
 }
 
-/// State and derivation for the collapsible JSON tree (MVVM: views only render
+/// State and derivation for the collapsible JSON or XML tree (MVVM: views only render
 /// `rows` and forward taps). The root container's children are the top-level
 /// rows; every container below can be collapsed and expanded.
 @MainActor
@@ -64,6 +72,7 @@ public final class JSONTreeViewModel: ObservableObject {
     @Published public private(set) var matchCount = 0
 
     public let root: JSONValue
+    public let format: BodyTree.Format
     private var collapsed: Set<[Int]> = []
 
     /// Above this many nodes the tree opens with only the top-level containers
@@ -71,8 +80,11 @@ public final class JSONTreeViewModel: ObservableObject {
     /// response starts as an overview.
     public static let fullyExpandedLimit = 1_500
 
-    public init(root: JSONValue) {
+    public convenience init(tree: BodyTree) { self.init(root: tree.root, format: tree.format) }
+
+    public init(root: JSONValue, format: BodyTree.Format = .json) {
         self.root = root
+        self.format = format
         if Self.nodeCount(root) > Self.fullyExpandedLimit {
             collapseContainers(deeperThan: 0)
         }
@@ -102,6 +114,7 @@ public final class JSONTreeViewModel: ObservableObject {
     /// URL pastes as-is).
     public func copyText(for row: JSONTreeRow) -> String {
         if case .string(let s) = row.value { return s }
+        if format == .xml { return BodyTree.xml(row.value, name: row.label ?? "") }
         return row.value.prettyPrinted()
     }
 
@@ -128,9 +141,9 @@ public final class JSONTreeViewModel: ObservableObject {
         let query = searchText.trimmingCharacters(in: .whitespaces)
         if root.isContainer {
             if query.isEmpty {
-                append(children: root, path: [], jsPath: "$", depth: 0, into: &out)
+                append(children: root, path: [], jsPath: format == .xml ? "" : "$", depth: 0, into: &out)
             } else {
-                matches = appendMatching(children: root, path: [], jsPath: "$", depth: 0,
+                matches = appendMatching(children: root, path: [], jsPath: format == .xml ? "" : "$", depth: 0,
                                          query: query, into: &out)
             }
         } else {
@@ -151,9 +164,10 @@ public final class JSONTreeViewModel: ObservableObject {
     private func appendMatching(children parent: JSONValue, path: [Int], jsPath: String, depth: Int,
                                 query: String, into out: inout [JSONTreeRow]) -> Int {
         var total = 0
+        let paths = childPaths(of: parent, jsPath: jsPath)
         Self.forEachChild(of: parent) { i, key, child in
             let id = path + [i]
-            let childJSPath = key.map { jsPath + Self.pathComponent($0) } ?? "\(jsPath)[\(i)]"
+            let childJSPath = paths[i]
             let keyMatches = key.map { $0.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil } ?? false
             let isMatch = keyMatches || (!child.isContainer && Self.valueMatches(child, query))
 
@@ -174,7 +188,7 @@ public final class JSONTreeViewModel: ObservableObject {
             var row = JSONTreeRow(id: id, depth: depth, label: key ?? "[\(i)]",
                                   isArrayElement: key == nil, value: child,
                                   isExpanded: child.isContainer && (keyMatches ? !collapsed.contains(id) : true),
-                                  path: childJSPath)
+                                  path: childJSPath, format: format)
             row.isMatch = isMatch
             out.append(row)
             out.append(contentsOf: subtree)
@@ -198,18 +212,40 @@ public final class JSONTreeViewModel: ObservableObject {
     private func append(children parent: JSONValue, path: [Int], jsPath: String, depth: Int,
                         into out: inout [JSONTreeRow]) {
         let collapsed = self.collapsed
+        let paths = childPaths(of: parent, jsPath: jsPath)
         Self.forEachChild(of: parent) { i, key, child in
             let id = path + [i]
-            let childJSPath = key.map { jsPath + Self.pathComponent($0) } ?? "\(jsPath)[\(i)]"
+            let childJSPath = paths[i]
             let expanded = child.isContainer && !collapsed.contains(id)
             out.append(JSONTreeRow(id: id, depth: depth,
                                    label: key ?? "[\(i)]",
                                    isArrayElement: key == nil, value: child,
-                                   isExpanded: expanded, path: childJSPath))
+                                   isExpanded: expanded, path: childJSPath, format: format))
             if expanded {
                 append(children: child, path: id, jsPath: childJSPath, depth: depth + 1, into: &out)
             }
         }
+    }
+
+    /// The path of every child. XPath numbers an element only when siblings
+    /// share its name.
+    private func childPaths(of parent: JSONValue, jsPath: String) -> [String] {
+        var paths: [String] = []
+        paths.reserveCapacity(parent.childCount)
+        guard format == .xml, case .object(let members) = parent else {
+            Self.forEachChild(of: parent) { i, key, _ in
+                paths.append(key.map { jsPath + Self.pathComponent($0) } ?? "\(jsPath)[\(i)]")
+            }
+            return paths
+        }
+        let totals = members.reduce(into: [String: Int]()) { $0[$1.key, default: 0] += 1 }
+        var seen: [String: Int] = [:]
+        for member in members {
+            seen[member.key, default: 0] += 1
+            let step = member.key == BodyTree.textKey ? "text()" : member.key
+            paths.append("\(jsPath)/\(step)" + (totals[member.key]! > 1 ? "[\(seen[member.key]!)]" : ""))
+        }
+        return paths
     }
 
     /// Calls `body(index, key, value)` for each child; `key` is nil for array
