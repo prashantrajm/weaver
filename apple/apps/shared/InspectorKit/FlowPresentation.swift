@@ -52,6 +52,18 @@ public enum FlowPresentation {
         return count == 1 ? "1 msg" : "\(count) msgs"
     }
 
+    /// "132 ms · ↑ 1.2 KB · ↓ 4.5 KB · H2" for a detail header.
+    public static func exchangeSummary(_ flow: Flow) -> String {
+        var parts = [durationString(flow.durationMS) ?? (flow.error == nil ? "In flight" : nil)].compactMap { $0 }
+        if flow.isWebSocket {
+            parts.append(sizeLabel(flow))
+        } else {
+            if flow.requestSize > 0 { parts.append("↑ \(byteString(flow.requestSize))") }
+            if flow.responseSize > 0 { parts.append("↓ \(byteString(flow.responseSize))") }
+        }
+        return (parts + [protoLabel(flow)]).joined(separator: " · ")
+    }
+
     public static func clientName(_ flow: Flow) -> String {
         if let process = flow.clientProcess { return process.name }
         return flow.clientDescription.split(separator: "/").first.map(String.init)

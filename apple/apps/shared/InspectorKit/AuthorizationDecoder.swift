@@ -46,6 +46,12 @@ public enum AuthorizationInfo: Equatable, Sendable {
 
 public enum AuthorizationDecoder {
 
+    /// The decoded credentials of a request, if it sent any.
+    public static func decode(headers: [HTTPHeader]) -> AuthorizationInfo? {
+        headers.first { ["authorization", "proxy-authorization"].contains($0.name.lowercased()) }
+            .flatMap { decode($0.value) }
+    }
+
     /// Decode an `Authorization` (or `Proxy-Authorization`) header value.
     public static func decode(_ headerValue: String) -> AuthorizationInfo? {
         let trimmed = headerValue.trimmingCharacters(in: .whitespaces)
