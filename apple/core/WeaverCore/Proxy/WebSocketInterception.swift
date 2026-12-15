@@ -183,7 +183,7 @@ enum WebSocketInterception {
         return Data(digest).base64EncodedString()
     }
 
-    private static func isIPAddress(_ host: String) -> Bool {
+    static func isIPAddress(_ host: String) -> Bool {
         var v4 = in_addr(); var v6 = in6_addr()
         return host.withCString { inet_pton(AF_INET, $0, &v4) == 1 || inet_pton(AF_INET6, $0, &v6) == 1 }
     }

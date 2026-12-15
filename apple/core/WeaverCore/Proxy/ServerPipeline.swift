@@ -7,7 +7,8 @@ import AsyncHTTPClient
 /// Configures the client-facing pipeline *after* TLS termination, branching on
 /// the negotiated ALPN protocol: an HTTP/2 connection is demultiplexed into
 /// streams (each converted to HTTP/1 request/response parts so the existing
-/// capture handler is reused), while HTTP/1.1 uses the plain codec.
+/// capture handler is reused), while HTTP/1.1 uses the plain codec. gRPC
+/// streams are taken over before that conversion (see `GRPCRelay`).
 enum ServerPipeline {
 
     static func configureAfterTLS(
@@ -20,8 +21,13 @@ enum ServerPipeline {
     ) -> EventLoopFuture<Void> {
         channel.configureHTTP2SecureUpgrade(
             h2ChannelConfigurator: { h2Channel in
-                h2Channel.configureHTTP2Pipeline(mode: .server) { streamChannel in
-                    streamChannel.pipeline.addHandler(HTTP2FramePayloadToHTTP1ServerCodec()).flatMap {
+                let grpcUpstream = GRPCUpstream(clientConnection: h2Channel, host: host, port: port)
+                return h2Channel.configureHTTP2Pipeline(mode: .server) { streamChannel in
+                    streamChannel.pipeline.addHandler(
+                        GRPCClientStreamHandler(upstream: grpcUpstream, host: host, port: port, events: events)
+                    ).flatMap {
+                        streamChannel.pipeline.addHandler(HTTP2FramePayloadToHTTP1ServerCodec())
+                    }.flatMap {
                         streamChannel.pipeline.addHandler(
                             ProxyConnectionHandler(
                                 ca: ca, events: events, httpClient: httpClient,
