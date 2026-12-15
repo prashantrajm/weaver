@@ -24,7 +24,8 @@ struct DetailPaneView: View {
                                     headers: flow.requestHeaders,
                                     bodyData: nil,
                                     url: flow.url,
-                                    contentType: nil)
+                                    contentType: nil,
+                                    isRequest: true)
                             .frame(idealWidth: 280)
                         WebSocketInspectorView(flow: flow)
                     }
@@ -36,6 +37,7 @@ struct DetailPaneView: View {
                                     bodyData: flow.displayRequestBody,
                                     url: flow.url,
                                     contentType: flow.requestContentType,
+                                    isRequest: true,
                                     decoding: flow.decodedRequestBody,
                                     encodedSize: flow.requestSize,
                                     graphQL: graphQL,
@@ -86,6 +88,12 @@ struct DetailPaneView: View {
                 .textSelection(.enabled)
             CopyButton(text: { flow.url.absoluteString }, help: "Copy URL")
             Spacer()
+            if !flow.bypassed, !flow.tlsInterceptionFailed {
+                Text(FlowPresentation.exchangeSummary(flow))
+                    .font(.system(size: 10).monospacedDigit()).foregroundStyle(.secondary)
+                    .fixedSize()
+                    .help("Sent \(FlowPresentation.timestamp(flow.startedAt)). Sizes are as transferred.")
+            }
             if let error = flow.error {
                 Text(error).font(.caption).foregroundStyle(.red).lineLimit(1)
             }
@@ -103,6 +111,8 @@ private struct MessagePane: View {
     let bodyData: Data?
     let url: URL
     let contentType: String?
+    /// Query parameters and credentials belong to the request.
+    var isRequest = false
     /// Set when `bodyData` was decoded from a `Content-Encoding`.
     var decoding: DecodedBody? = nil
     /// Bytes on the wire, before decoding.
@@ -117,7 +127,7 @@ private struct MessagePane: View {
     var trailers: [HTTPHeader] = []
 
     enum Tab: String, CaseIterable {
-        case header = "Header", query = "Query", graphql = "GraphQL", body = "Body", tree = "Tree", raw = "Raw", preview = "Preview"
+        case header = "Header", query = "Query", auth = "Auth", cookies = "Cookies", form = "Form", graphql = "GraphQL", body = "Body", tree = "Tree", raw = "Raw", preview = "Preview"
     }
     @State private var tab: Tab = .header
 
@@ -126,15 +136,22 @@ private struct MessagePane: View {
             .map { ($0.name, $0.value ?? "") } ?? []
     }
 
-    // GraphQL appears for GraphQL requests; Tree for JSON bodies; Preview
-    // for an image or a Rive file.
+    private var authorization: AuthorizationInfo? { isRequest ? AuthorizationDecoder.decode(headers: headers) : nil }
+    private var cookies: [MessageCookie] { MessageCookie.cookies(in: headers) }
+    private var formFields: [FormField]? { FormField.fields(bodyData, contentType: contentType) }
+    private var preview: BodyPreview? { grpc == nil ? BodyPreview.kind(bodyData, contentType: contentType) : nil }
+
+    // Only the tabs this message has something for.
     private var tabs: [Tab] {
-        var t: [Tab] = [.header, .query]
+        var t: [Tab] = isRequest ? [.header, .query] : [.header]
+        if authorization != nil { t.append(.auth) }
+        if !cookies.isEmpty { t.append(.cookies) }
+        if FormField.isForm(contentType), !(bodyData?.isEmpty ?? true) { t.append(.form) }
         if graphQL != nil { t.append(.graphql) }
         t.append(.body)
-        if BodyRenderer.looksLikeJSON(readableData, contentType: readableType) { t.append(.tree) }
+        if BodyTree.format(readableData, contentType: readableType) != nil { t.append(.tree) }
         t.append(.raw)
-        if isRive || (BodyRenderer.isImage(contentType) && !(bodyData?.isEmpty ?? true)) { t.append(.preview) }
+        if preview != nil { t.append(.preview) }
         return t
     }
 
@@ -142,9 +159,6 @@ private struct MessagePane: View {
     private var readableType: String? { grpc == nil ? contentType : GRPCPresentation.readableContentType }
 
     private var activeTab: Tab { tabs.contains(tab) ? tab : .header }
-
-    /// Cheap: checks the `RIVE` fingerprint, inflating a few bytes if gzipped.
-    private var isRive: Bool { RiveDetector.isRive(bodyData) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -170,7 +184,7 @@ private struct MessagePane: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(maxWidth: 400)
+                .frame(maxWidth: 480)
             }
             .padding(.horizontal, 10).padding(.vertical, 5)
             Divider()
@@ -193,6 +207,14 @@ private struct MessagePane: View {
                          trailers: trailers.map { ($0.name, $0.value) })
         case .query:
             KeyValueList(pairs: queryItems)
+        case .auth:
+            if let authorization { AuthorizationPane(info: authorization) }
+        case .cookies:
+            KeyValueList(pairs: cookies.map { cookie in
+                (cookie.name, [cookie.value, cookie.attributeSummary].compactMap { $0 }.joined(separator: "\n"))
+            })
+        case .form:
+            KeyValueList(pairs: (formFields ?? []).map { ($0.name, $0.value) })
         case .graphql:
             GraphQLOperationsView(operations: graphQL?.operations ?? [])
         case .body:
@@ -207,14 +229,12 @@ private struct MessagePane: View {
                 BodyView(data: readableData, contentType: readableType, raw: false)
             }
         case .tree:
-            JSONTreeView(data: readableData)
+            JSONTreeView(data: readableData, contentType: readableType)
         case .raw:
             BodyView(data: bodyData, contentType: contentType, raw: true)
         case .preview:
-            if isRive {
-                RivePreviewPane(data: bodyData)
-            } else {
-                ImagePreviewView(data: bodyData)
+            if let preview, let bodyData {
+                BodyPreviewPane(kind: preview, data: bodyData, contentType: contentType)
             }
         }
     }
@@ -226,6 +246,12 @@ private struct MessagePane: View {
             return (headers + trailers).map { "\($0.name): \($0.value)" }.joined(separator: "\n")
         case .query:
             return queryItems.map { "\($0.0): \($0.1)" }.joined(separator: "\n")
+        case .auth:
+            return headers.first { $0.name.lowercased().hasSuffix("authorization") }?.value ?? ""
+        case .cookies:
+            return cookies.map { "\($0.name)=\($0.value)" }.joined(separator: "\n")
+        case .form:
+            return (formFields ?? []).map { "\($0.name): \($0.value)" }.joined(separator: "\n")
         case .graphql:
             return (graphQL?.operations ?? []).map(GraphQLPresentation.copyText).joined(separator: "\n\n")
         case .body, .tree:
