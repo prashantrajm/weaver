@@ -3,9 +3,9 @@ import WeaverCore
 
 /// Where a request-list search looks.
 public enum FlowSearchScope: String, CaseIterable, Identifiable, Sendable {
-    /// URL, method, status code and GraphQL operation names.
+    /// URL, method, status code, gRPC status and GraphQL operation names.
     case url = "URL"
-    /// Request and response header names and values.
+    /// Request and response header names and values, and trailers.
     case headers = "Headers"
     /// Request and response bodies (as UTF-8 text).
     case body = "Body"
@@ -47,17 +47,20 @@ public enum FlowSearch {
             || contains(flow.url.absoluteString.removingPercentEncoding ?? "", query)
             || contains(flow.method, query)
             || flow.statusCode.map { contains(String($0), query) } ?? false
+            || flow.grpcStatus.map { contains($0.name, query) } ?? false
             || (flow.graphQL?.operations.contains { contains($0.title, query) } ?? false)
     }
 
     private static func matchesHeaders(_ flow: Flow, _ query: String) -> Bool {
-        (flow.requestHeaders + flow.responseHeaders).contains {
+        (flow.requestHeaders + flow.responseHeaders + flow.responseTrailers).contains {
             contains($0.name, query) || contains($0.value, query)
         }
     }
 
     private static func matchesBody(_ flow: Flow, _ query: String) -> Bool {
-        [flow.displayRequestBody, flow.displayResponseBody].contains { data in
+        // gRPC messages as shown, since compressed ones hold no readable text.
+        [flow.grpcRequest?.json ?? flow.displayRequestBody,
+         flow.grpcResponse?.json ?? flow.displayResponseBody].contains { data in
             guard let data, !data.isEmpty else { return false }
             return contains(String(decoding: data, as: UTF8.self), query)
         } || flow.webSocketMessages.contains { contains(String(decoding: $0.displayPayload, as: UTF8.self), query) }
