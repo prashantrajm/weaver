@@ -3,11 +3,13 @@ import WeaverCore
 import InspectorKit
 import UniformTypeIdentifiers
 
-/// Bottom status bar: full-text filter, selection count, throughput, and HAR
+/// Bottom status bar: search with its scope, selection count, throughput, and HAR
 /// export (M1.3 / M1.5).
 struct StatusBar: View {
     @EnvironmentObject var controller: CaptureController
     @Binding var searchText: String
+    @Binding var searchScope: FlowSearchScope
+    let isSearching: Bool
     let visibleCount: Int
     let totalCount: Int
 
@@ -16,10 +18,26 @@ struct StatusBar: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "magnifyingglass").foregroundStyle(.secondary).font(.system(size: 11))
-            TextField("Filter by URL, host, method…", text: $searchText)
+            TextField(searchPrompt, text: $searchText)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12))
                 .frame(maxWidth: 320)
+            if isSearching {
+                ProgressView().controlSize(.mini).accessibilityLabel("Searching")
+            }
+            if !searchText.isEmpty {
+                Button("Clear Search", systemImage: "xmark.circle.fill") { searchText = "" }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+            }
+            Picker("Search in", selection: $searchScope) {
+                ForEach(FlowSearchScope.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .labelsHidden()
+            .controlSize(.small)
+            .fixedSize()
+            .help("Where to search")
 
             Divider().frame(height: 14)
 
@@ -51,6 +69,15 @@ struct StatusBar: View {
             contentType: .json,
             defaultFilename: "weaver-session"
         ) { _ in }
+    }
+
+    private var searchPrompt: String {
+        switch searchScope {
+        case .url: return "Search URL, method, status…"
+        case .headers: return "Search headers…"
+        case .body: return "Search bodies…"
+        case .all: return "Search URLs, headers and bodies…"
+        }
     }
 
     private func byteRate(_ bytes: Int) -> String {

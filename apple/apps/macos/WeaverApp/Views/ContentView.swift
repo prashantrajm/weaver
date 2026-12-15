@@ -28,10 +28,20 @@ struct ContentView: View {
                     .frame(minWidth: 200, idealWidth: 240, maxWidth: 340)
 
                 VStack(spacing: 0) {
-                    TypeFilterTabs(selection: $model.typeFilter)
+                    HStack(spacing: 0) {
+                        TypeFilterTabs(selection: $model.typeFilter)
+                        FilterButton(filter: $model.filter, flows: controller.flows)
+                            .padding(.horizontal, 10)
+                    }
                     Divider()
                     VSplitView {
                         TrafficListView(flows: visibleFlows, selection: $model.selectedFlowID)
+                            .overlay {
+                                if visibleFlows.isEmpty, !controller.flows.isEmpty, !model.search.isSearching,
+                                   model.hasFilters || !model.search.trimmedQuery.isEmpty {
+                                    NoMatchesView(clear: model.clearFilters)
+                                }
+                            }
                             .frame(minHeight: 180)
                         DetailPaneView(flow: model.selectedFlow(in: controller.flows))
                             .frame(minHeight: 180)
@@ -40,8 +50,12 @@ struct ContentView: View {
                 .frame(minWidth: 520)
             }
             Divider()
-            StatusBar(searchText: $model.searchText, visibleCount: visibleFlows.count,
+            StatusBar(searchText: $model.searchText, searchScope: $model.searchScope,
+                      isSearching: model.search.isSearching, visibleCount: visibleFlows.count,
                       totalCount: controller.flows.count)
+        }
+        .task(id: model.search.key(for: controller.flows)) {
+            await model.search.update(controller.flows)
         }
         .onChange(of: controller.session?.flows.first?.id) {
             // The old list's groups and rows don't exist in the new one.
