@@ -35,7 +35,10 @@ Intel. The iOS app is coming soon.
 - WebSocket monitor: messages live as they arrive, with direction, timestamps,
   sizes, direction and text filters, and each payload viewable as JSON, text
   or hex. GraphQL subscriptions over WebSocket are decoded
-- HAR export
+- Pin requests to the top, highlight them in color and add searchable notes;
+  everything marked is collected in one list
+- Save a capture session to a file and open it later, notes included, while live
+  capture carries on. Opens HAR files from browsers and other tools, and exports HAR
 - Standalone on-device capture on iOS — no desktop, no jailbreak *(coming soon)*
 
 ## Requirements
