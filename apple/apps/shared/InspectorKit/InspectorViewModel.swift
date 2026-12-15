@@ -17,19 +17,22 @@ public final class InspectorViewModel: ObservableObject {
 
     public init() {}
 
-    /// Flows matching the current sidebar selection, type filter, and search.
-    public func filtered(_ flows: [Flow]) -> [Flow] {
+    /// Flows matching the current sidebar selection, type filter, and search
+    /// (which also covers notes).
+    public func filtered(_ flows: [Flow], marks: FlowMarks? = nil) -> [Flow] {
         flows.filter { flow in
             if let typeFilter, flow.kind != typeFilter { return false }
             switch sidebarSelection {
             case .allTraffic: break
+            case .marked: if marks?.isMarked(flow.id) != true { return false }
             case .app(let name): if flow.appDisplayName != name { return false }
             case .domain(let host): if flow.host != host { return false }
             }
             if !searchText.isEmpty {
                 let operations = flow.graphQL?.operations.map(\.title).joined(separator: " ") ?? ""
                 let haystack = "\(flow.url.absoluteString) \(flow.method) \(flow.host) \(operations)".lowercased()
-                if !haystack.contains(searchText.lowercased()) { return false }
+                if !haystack.contains(searchText.lowercased()),
+                   marks?.noteMatches(flow.id, query: searchText) != true { return false }
             }
             return true
         }
@@ -84,6 +87,8 @@ public struct FlowGroup: Identifiable, Hashable {
 /// What the sidebar is filtering the traffic list by.
 public enum SidebarSelection: Hashable {
     case allTraffic
+    /// Pinned, highlighted or with a note.
+    case marked
     case app(String)
     case domain(String)
 }
