@@ -1,41 +1,64 @@
+import Combine
 import Foundation
 import SwiftUI
 import WeaverCore
 
 /// View model for the main inspector screen. Owns the screen's UI state
-/// (search text, type filter, sidebar selection, row selection) and all
+/// (search, filters, sidebar selection, row selection) and all
 /// derivation of the visible flow list and sidebar groups from the session's
 /// captured flows. Views bind to this and stay presentation-only; the captured
 /// data itself lives in the session store (macOS: `CaptureController`,
 /// iOS: `IOSCaptureStore`). Shared by both Apple apps.
 @MainActor
 public final class InspectorViewModel: ObservableObject {
-    @Published public var searchText = ""
+    public let search = FlowSearchModel()
+    @Published public var filter = FlowFilter()
     @Published public var typeFilter: FlowKind? = nil
     @Published public var sidebarSelection: SidebarSelection = .allTraffic
     @Published public var selectedFlowID: Flow.ID?
 
-    public init() {}
+    private var searchObserver: AnyCancellable?
 
-    /// Flows matching the current sidebar selection, type filter, and search
-    /// (which also covers notes).
+    public init() {
+        // Views observe this object, not the nested one.
+        searchObserver = search.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
+    }
+
+    public var searchText: String {
+        get { search.query }
+        set { search.query = newValue }
+    }
+
+    public var searchScope: FlowSearchScope {
+        get { search.scope }
+        set { search.scope = newValue }
+    }
+
+    /// Flows matching the current sidebar selection, filters, and search.
     public func filtered(_ flows: [Flow], marks: FlowMarks? = nil) -> [Flow] {
         flows.filter { flow in
-            if let typeFilter, flow.kind != typeFilter { return false }
             switch sidebarSelection {
             case .allTraffic: break
             case .marked: if marks?.isMarked(flow.id) != true { return false }
             case .app(let name): if flow.appDisplayName != name { return false }
             case .domain(let host): if flow.host != host { return false }
             }
-            if !searchText.isEmpty {
-                let operations = flow.graphQL?.operations.map(\.title).joined(separator: " ") ?? ""
-                let haystack = "\(flow.url.absoluteString) \(flow.method) \(flow.host) \(operations)".lowercased()
-                if !haystack.contains(searchText.lowercased()),
-                   marks?.noteMatches(flow.id, query: searchText) != true { return false }
-            }
-            return true
+            return passesFilters(flow) && search.matches(flow, marks: marks)
         }
+    }
+
+    /// Whether `flow` meets the type tab and the filter, whatever the search.
+    public func passesFilters(_ flow: Flow) -> Bool {
+        (typeFilter == nil || flow.kind == typeFilter) && filter.matches(flow)
+    }
+
+    public var hasFilters: Bool { typeFilter != nil || filter.isActive }
+
+    /// Turns off everything that narrows the list except the sidebar.
+    public func clearFilters() {
+        typeFilter = nil
+        filter = FlowFilter()
+        searchText = ""
     }
 
     /// The currently selected flow, resolved against the live flow list.
