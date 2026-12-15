@@ -25,6 +25,8 @@ public enum BodyRenderer {
     /// text types are shown as UTF-8, and binary falls back to a hex dump.
     public static func text(_ data: Data, contentType: String?, raw: Bool) -> String {
         let ct = (contentType ?? "").lowercased()
+        // Binary framing even around JSON; only gRPC-Web-Text is text.
+        if GRPC.isGRPC(ct), !ct.contains("text") { return hexDump(data) }
         if !raw, ct.contains("json"), let pretty = prettyJSON(data) {
             return pretty
         }

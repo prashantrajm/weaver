@@ -7,7 +7,7 @@ import WeaverCore
 public enum FlowPresentation {
     /// Leading status dot: red on error, yellow while in-flight, green when done.
     public static func statusDotColor(_ flow: Flow) -> Color {
-        if flow.error != nil { return .red }
+        if flow.error != nil || GRPCPresentation.failure(flow) != nil { return .red }
         return flow.completedAt == nil ? .yellow : .green
     }
 
@@ -33,6 +33,7 @@ public enum FlowPresentation {
     public static func protoLabel(_ flow: Flow) -> String {
         if flow.tlsInterceptionFailed { return "—" }
         if flow.isWebSocket { return "WS" }
+        if flow.isGRPC { return "gRPC" }
         return flow.httpVersion.contains("2") ? "H2" : "H1"
     }
 

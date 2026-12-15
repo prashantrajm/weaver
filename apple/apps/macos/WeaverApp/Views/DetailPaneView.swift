@@ -38,7 +38,8 @@ struct DetailPaneView: View {
                                     contentType: flow.requestContentType,
                                     decoding: flow.decodedRequestBody,
                                     encodedSize: flow.requestSize,
-                                    graphQL: graphQL)
+                                    graphQL: graphQL,
+                                    grpc: flow.grpcRequest)
                         MessagePane(title: "Response",
                                     headers: flow.responseHeaders,
                                     bodyData: flow.displayResponseBody,
@@ -46,7 +47,10 @@ struct DetailPaneView: View {
                                     contentType: flow.contentType,
                                     decoding: flow.decodedResponseBody,
                                     encodedSize: flow.responseSize,
-                                    showsGraphQLErrors: graphQL != nil)
+                                    showsGraphQLErrors: graphQL != nil,
+                                    grpc: flow.grpcResponse,
+                                    grpcStatus: flow.grpcStatus,
+                                    trailers: flow.responseTrailers)
                     }
                 }
             }
@@ -106,6 +110,11 @@ private struct MessagePane: View {
     var graphQL: GraphQLRequest? = nil
     /// Show a GraphQL response's `errors` above the tabs.
     var showsGraphQLErrors = false
+    /// The decoded messages of a gRPC body, shown in Body and Tree; Raw keeps
+    /// the bytes.
+    var grpc: GRPCBody? = nil
+    var grpcStatus: GRPCStatus? = nil
+    var trailers: [HTTPHeader] = []
 
     enum Tab: String, CaseIterable {
         case header = "Header", query = "Query", graphql = "GraphQL", body = "Body", tree = "Tree", raw = "Raw", preview = "Preview"
@@ -123,11 +132,14 @@ private struct MessagePane: View {
         var t: [Tab] = [.header, .query]
         if graphQL != nil { t.append(.graphql) }
         t.append(.body)
-        if BodyRenderer.looksLikeJSON(bodyData, contentType: contentType) { t.append(.tree) }
+        if BodyRenderer.looksLikeJSON(readableData, contentType: readableType) { t.append(.tree) }
         t.append(.raw)
         if isRive || (BodyRenderer.isImage(contentType) && !(bodyData?.isEmpty ?? true)) { t.append(.preview) }
         return t
     }
+
+    private var readableData: Data? { grpc?.json ?? bodyData }
+    private var readableType: String? { grpc == nil ? contentType : GRPCPresentation.readableContentType }
 
     private var activeTab: Tab { tabs.contains(tab) ? tab : .header }
 
@@ -141,7 +153,12 @@ private struct MessagePane: View {
                 if activeTab != .preview {
                     CopyButton(text: copyableText, help: "Copy \(activeTab.rawValue.lowercased())")
                 }
-                if let decoding {
+                if let grpc {
+                    Text(GRPCPresentation.note(grpc, size: encodedSize))
+                        .font(.system(size: 10)).foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .help(GRPCPresentation.schemaNote(grpc) ?? "")
+                } else if let decoding {
                     Text(FlowPresentation.decodingNote(decoding, encodedSize: encodedSize))
                         .font(.system(size: 10)).foregroundStyle(.tertiary)
                         .lineLimit(1)
@@ -157,6 +174,9 @@ private struct MessagePane: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 5)
             Divider()
+            if let grpcStatus {
+                GRPCStatusBanner(status: grpcStatus)
+            }
             if showsGraphQLErrors {
                 GraphQLErrorsBanner(data: bodyData)
             }
@@ -169,15 +189,25 @@ private struct MessagePane: View {
     private var content: some View {
         switch activeTab {
         case .header:
-            KeyValueList(pairs: headers.map { ($0.name, $0.value) })
+            KeyValueList(pairs: headers.map { ($0.name, $0.value) },
+                         trailers: trailers.map { ($0.name, $0.value) })
         case .query:
             KeyValueList(pairs: queryItems)
         case .graphql:
             GraphQLOperationsView(operations: graphQL?.operations ?? [])
         case .body:
-            BodyView(data: bodyData, contentType: contentType, raw: false)
+            VStack(spacing: 0) {
+                if let note = grpc.flatMap(GRPCPresentation.schemaNote) {
+                    Text(note)
+                        .font(.system(size: 10)).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                    Divider()
+                }
+                BodyView(data: readableData, contentType: readableType, raw: false)
+            }
         case .tree:
-            JSONTreeView(data: bodyData)
+            JSONTreeView(data: readableData)
         case .raw:
             BodyView(data: bodyData, contentType: contentType, raw: true)
         case .preview:
@@ -193,14 +223,14 @@ private struct MessagePane: View {
     private func copyableText() -> String {
         switch activeTab {
         case .header:
-            return headers.map { "\($0.name): \($0.value)" }.joined(separator: "\n")
+            return (headers + trailers).map { "\($0.name): \($0.value)" }.joined(separator: "\n")
         case .query:
             return queryItems.map { "\($0.0): \($0.1)" }.joined(separator: "\n")
         case .graphql:
             return (graphQL?.operations ?? []).map(GraphQLPresentation.copyText).joined(separator: "\n\n")
         case .body, .tree:
-            guard let d = bodyData, !d.isEmpty else { return "" }
-            return BodyRenderer.text(d, contentType: contentType, raw: false)
+            guard let d = readableData, !d.isEmpty else { return "" }
+            return BodyRenderer.text(d, contentType: readableType, raw: false)
         case .raw:
             guard let d = bodyData, !d.isEmpty else { return "" }
             return BodyRenderer.text(d, contentType: contentType, raw: true)
@@ -212,28 +242,40 @@ private struct MessagePane: View {
 
 private struct KeyValueList: View {
     let pairs: [(String, String)]
+    var trailers: [(String, String)] = []
+
     var body: some View {
-        if pairs.isEmpty {
+        if pairs.isEmpty, trailers.isEmpty {
             EmptyPane(text: "None")
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(pairs.enumerated()), id: \.offset) { _, pair in
-                        HStack(alignment: .top, spacing: 8) {
-                            Text(pair.0)
-                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 160, alignment: .leading)
-                            Text(pair.1)
-                                .font(.system(size: 11, design: .monospaced))
-                                .textSelection(.enabled)
-                            Spacer()
-                        }
-                        .padding(.horizontal, 10).padding(.vertical, 3)
-                        Divider().opacity(0.4)
+                    rows(pairs)
+                    if !trailers.isEmpty {
+                        Text("Trailers")
+                            .font(.system(size: 11, weight: .semibold))
+                            .padding(.horizontal, 10).padding(.top, 10).padding(.bottom, 4)
+                        rows(trailers)
                     }
                 }
             }
+        }
+    }
+
+    private func rows(_ pairs: [(String, String)]) -> some View {
+        ForEach(Array(pairs.enumerated()), id: \.offset) { _, pair in
+            HStack(alignment: .top, spacing: 8) {
+                Text(pair.0)
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 160, alignment: .leading)
+                Text(pair.1)
+                    .font(.system(size: 11, design: .monospaced))
+                    .textSelection(.enabled)
+                Spacer()
+            }
+            .padding(.horizontal, 10).padding(.vertical, 3)
+            Divider().opacity(0.4)
         }
     }
 }

@@ -307,6 +307,7 @@ private struct MessageSections: View {
 
     private var headers: [HTTPHeader] { isResponse ? flow.responseHeaders : flow.requestHeaders }
     private var bodyData: Data? { isResponse ? flow.displayResponseBody : flow.displayRequestBody }
+    private var grpc: GRPCBody? { isResponse ? flow.grpcResponse : flow.grpcRequest }
     private var decoding: DecodedBody? { isResponse ? flow.decodedResponseBody : flow.decodedRequestBody }
     private var contentType: String? { isResponse ? flow.contentType : flow.requestContentType }
     private var authorization: AuthorizationInfo? {
@@ -335,17 +336,33 @@ private struct MessageSections: View {
             if isResponse, flow.graphQL != nil {
                 GraphQLErrorsSection(data: flow.displayResponseBody)
             }
+            if isResponse, let status = flow.grpcStatus {
+                GRPCStatusSection(status: status)
+            }
             if let authorization {
                 DetailSection("Authorization") {
                     AuthorizationView(info: authorization)
                 }
             }
             HeadersSection(headers: headers, raw: FlowPresentation.rawHead(flow, response: isResponse))
-            BodySection(data: bodyData, contentType: contentType,
-                        decodingNote: decoding.map {
-                            FlowPresentation.decodingNote($0, encodedSize: isResponse ? flow.responseSize : flow.requestSize)
-                        },
-                        title: isResponse ? "Response Body" : "Request Body")
+            if isResponse, !flow.responseTrailers.isEmpty {
+                DetailSection("Trailers", count: flow.responseTrailers.count) {
+                    KeyValueRows(pairs: flow.responseTrailers.map { ($0.name, $0.value) })
+                }
+            }
+            let size = isResponse ? flow.responseSize : flow.requestSize
+            let title = isResponse ? "Response Body" : "Request Body"
+            if let grpc {
+                BodySection(data: grpc.json, contentType: GRPCPresentation.readableContentType,
+                            decodingNote: GRPCPresentation.note(grpc, size: size),
+                            title: title,
+                            footnote: GRPCPresentation.schemaNote(grpc),
+                            raw: bodyData.map { .init(data: $0, contentType: contentType) })
+            } else {
+                BodySection(data: bodyData, contentType: contentType,
+                            decodingNote: decoding.map { FlowPresentation.decodingNote($0, encodedSize: size) },
+                            title: title)
+            }
         }
     }
 }
@@ -581,6 +598,9 @@ private struct BodySection: View {
     /// "gzip · 1.2 KB → 4.5 KB" when the body is shown decoded.
     var decodingNote: String? = nil
     let title: String
+    var footnote: String? = nil
+    /// The captured bytes, when `data` is a readable form of them.
+    var raw: BodyViewerScreen.RawBody? = nil
 
     static let previewRows = 12
 
@@ -621,8 +641,11 @@ private struct BodySection: View {
                     } else {
                         ProgressView().frame(maxWidth: .infinity)
                     }
+                    if let footnote {
+                        Text(footnote).font(.caption2).foregroundStyle(.secondary)
+                    }
                     NavigationLink {
-                        BodyViewerScreen(title: title, data: data, contentType: contentType)
+                        BodyViewerScreen(title: title, data: data, contentType: contentType, rawBody: raw)
                     } label: {
                         Label("View Body", systemImage: "arrow.up.left.and.arrow.down.right")
                             .frame(maxWidth: .infinity)
