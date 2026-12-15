@@ -23,6 +23,8 @@ Intel. The iOS app is coming soon.
 - Traffic grouped by client app and by domain, with live filtering and search.
   On the Mac itself, apps are identified by their actual process (Safari,
   Chrome, curl…) with real icons, not guessed from the User-Agent
+- Search URLs, headers, bodies or all three, and combine it with filters for
+  method, status, content type, size and duration
 - Request/response inspector with cookies, form fields (including uploads) and
   decoded Authorization headers laid out separately
 - Syntax-highlighted JSON and XML, as text or a collapsible tree, with search
