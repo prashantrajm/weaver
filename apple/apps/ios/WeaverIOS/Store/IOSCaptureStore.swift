@@ -198,8 +198,9 @@ final class IOSCaptureStore: ObservableObject {
     }
 
     /// Bypassed, undecrypted and WebSocket flows have no request to replay.
+    /// gRPC would lose its status: the replayer doesn't receive trailers.
     static func canReplay(_ flow: Flow) -> Bool {
-        !flow.bypassed && !flow.tlsInterceptionFailed && !flow.isWebSocket
+        !flow.bypassed && !flow.tlsInterceptionFailed && !flow.isWebSocket && !flow.isGRPC
     }
 
     // MARK: - Bypass list

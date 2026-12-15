@@ -216,6 +216,10 @@ struct RequestRow: View {
             Text("BYPASS").font(.caption2.weight(.bold).monospaced()).foregroundStyle(.secondary)
         } else if flow.tlsInterceptionFailed {
             Text("PINNED").font(.caption2.weight(.bold).monospaced()).foregroundStyle(.orange)
+        } else if let status = GRPCPresentation.failure(flow) {
+            Text(status.name)
+                .font(.caption2.weight(.semibold).monospaced())
+                .foregroundStyle(GRPCPresentation.statusColor(status))
         } else if let code = flow.statusCode {
             Text("\(code)")
                 .font(.caption2.weight(.semibold).monospaced())

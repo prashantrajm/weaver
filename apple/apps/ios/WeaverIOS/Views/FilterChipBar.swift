@@ -13,7 +13,7 @@ struct FilterChipBar: View {
     @Binding var selection: FlowKind?
 
     private let kinds: [FlowKind] = [
-        .http, .https, .websocket, .graphql, .json, .form, .xml, .js, .css, .document, .media,
+        .http, .https, .websocket, .graphql, .grpc, .json, .form, .xml, .js, .css, .document, .media,
     ]
 
     var body: some View {

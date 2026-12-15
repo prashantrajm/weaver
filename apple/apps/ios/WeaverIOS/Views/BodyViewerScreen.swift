@@ -17,6 +17,14 @@ struct BodyViewerScreen: View {
     let title: String
     let data: Data
     let contentType: String?
+    /// What Raw shows when `data` isn't the captured body itself but a
+    /// readable form of it (gRPC messages decoded to JSON).
+    var rawBody: RawBody?
+
+    struct RawBody {
+        let data: Data
+        let contentType: String?
+    }
 
     enum Mode: String, CaseIterable, Identifiable {
         case body = "Body", tree = "Tree", raw = "Raw"
@@ -204,9 +212,11 @@ struct BodyViewerScreen: View {
             }
         case .body, .raw:
             guard documents[mode] == nil else { return }
-            let data = data
-            let contentType = contentType
             let raw = mode == .raw
+            let source = raw ? rawBody ?? RawBody(data: data, contentType: contentType)
+                : RawBody(data: data, contentType: contentType)
+            let data = source.data
+            let contentType = source.contentType
             let document = await Task.detached(priority: .userInitiated) {
                 let text = BodyRenderer.text(data, contentType: contentType, raw: raw)
                 return BodyDocument(text: text, language: SyntaxLanguage.detect(contentType: contentType, text: text))
