@@ -35,6 +35,7 @@ public struct WeaverRootView: View {
         .tabBarMinimizeBehavior(.onScrollDown)
         .preferredColorScheme(appearance.colorScheme)
         .environmentObject(store)
+        .environmentObject(store.marks)
         .environmentObject(inspector)
         .environmentObject(captures)
         .environmentObject(tunnel)

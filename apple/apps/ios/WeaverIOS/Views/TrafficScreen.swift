@@ -14,6 +14,8 @@ struct TrafficScreen: View {
     @EnvironmentObject var inspector: InspectorViewModel
     @EnvironmentObject var captures: TunnelCaptureReader
     @EnvironmentObject var tunnel: TunnelController
+    @EnvironmentObject var marks: FlowMarks
+    @State private var isOpeningSession = false
 
     var body: some View {
         NavigationStack {
@@ -23,7 +25,12 @@ struct TrafficScreen: View {
             .searchable(text: $inspector.searchText, prompt: "Search URL, method, host")
             .toolbar { toolbarContent }
             .safeAreaInset(edge: .top, spacing: 0) {
-                FilterChipBar(selection: $inspector.typeFilter)
+                VStack(spacing: 0) {
+                    if let session = store.session {
+                        SessionBanner(session: session, close: store.closeSession)
+                    }
+                    FilterChipBar(selection: $inspector.typeFilter)
+                }
             }
             .navigationDestination(for: SidebarSelection.self) { selection in
                 DomainRequestsScreen(selection: selection)
@@ -34,6 +41,18 @@ struct TrafficScreen: View {
             .navigationDestination(for: TunnelRecordID.self) { ref in
                 TunnelConnectionDetailScreen(recordID: ref.value)
             }
+            .fileImporter(isPresented: $isOpeningSession, allowedContentTypes: [.data]) { result in
+                switch result {
+                case .success(let url): Task { await store.openSession(url) }
+                case .failure(let error): store.sessionError = error.localizedDescription
+                }
+            }
+            .alert("Session", isPresented: Binding(get: { store.sessionError != nil },
+                                                   set: { if !$0 { store.sessionError = nil } })) {
+                Button("OK") {}
+            } message: {
+                Text(store.sessionError ?? "")
+            }
             .onAppear { captures.startPolling() }
             .onDisappear { captures.stopPolling() }
             .onChange(of: captures.flowRecords, initial: true) { _, records in
@@ -43,6 +62,7 @@ struct TrafficScreen: View {
     }
 
     private var tunnelRecords: [TunnelCaptureRecord] {
+        guard store.session == nil else { return [] }
         // 443/TCP is shown decrypted in the request list, so keep only the rest
         // here (DNS, QUIC, plain HTTP, other TCP) to avoid duplicating rows.
         let base = captures.records.filter { !($0.proto == "TCP" && $0.port == 443) }
@@ -55,7 +75,7 @@ struct TrafficScreen: View {
         // Domain list *is* the selector, so ignore sidebarSelection here; honor
         // only the type filter and search text. `filtered(_:)` already applies
         // both, and the home tab always keeps sidebarSelection == .allTraffic.
-        inspector.filtered(store.flows)
+        inspector.filtered(store.flows, marks: marks)
     }
 
     @ViewBuilder
@@ -77,6 +97,17 @@ struct TrafficScreen: View {
             }
         } else {
             List {
+                let markedCount = filtered.count { marks.isMarked($0.id) }
+                if markedCount > 0 {
+                    NavigationLink(value: SidebarSelection.marked) {
+                        Label {
+                            Text("Marked").font(.body.weight(.medium))
+                        } icon: {
+                            Image(systemName: "pin.fill").foregroundStyle(.orange)
+                        }
+                        .badge(markedCount)
+                    }
+                }
                 if !inspector.domainGroups(filtered).isEmpty {
                     Section {
                         ForEach(inspector.domainGroups(filtered)) { group in
@@ -115,17 +146,18 @@ struct TrafficScreen: View {
                 store.clear()
                 captures.clear()
             }
-            .disabled(store.flows.isEmpty && captures.records.isEmpty)
-        }
-        ToolbarItem(placement: .topBarTrailing) {
-            if let url = store.harExportURL(), !store.flows.isEmpty {
-                ShareLink(item: url) { Image(systemName: "square.and.arrow.up") }
-            }
+            .disabled(store.session != nil || (store.flows.isEmpty && captures.records.isEmpty))
         }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 Toggle("Recording", isOn: $store.isRecording)
                 Toggle("Block HTTP/3 (keep capturable)", isOn: $store.blockHTTP3)
+                Section {
+                    Button("Open Session or HAR…", systemImage: "folder") { isOpeningSession = true }
+                    if !store.flows.isEmpty { SessionShareItems() }
+                } footer: {
+                    Text("Session files include passwords and tokens found in requests.")
+                }
             } label: {
                 Image(systemName: "ellipsis")
             }
