@@ -33,6 +33,9 @@ public final class Flow: Identifiable, @unchecked Sendable {
     /// call's status there.
     public var responseTrailers: [HTTPHeader] = []
     public var completedAt: Date?
+    /// `responseBody` already has its `Content-Encoding` removed, though the
+    /// header is still listed (a HAR file stores bodies that way).
+    public var responseIsDecoded = false
 
     // Metadata
     public var clientDescription: String   // best-effort client/app identity (User-Agent)
@@ -131,7 +134,7 @@ public final class Flow: Identifiable, @unchecked Sendable {
     /// removed, or nil if it isn't encoded (or can't be decoded). The proxy
     /// relays bodies as sent, so `responseBody` keeps the wire bytes.
     public var decodedResponseBody: DecodedBody? {
-        decoded(responseBody, ContentDecoding.header(responseHeaders), cache: \.decodedResponseCache)
+        responseIsDecoded ? nil : decoded(responseBody, ContentDecoding.header(responseHeaders), cache: \.decodedResponseCache)
     }
 
     /// What the inspector shows, searches and exports: decoded when possible.

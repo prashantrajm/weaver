@@ -7,7 +7,7 @@ import Foundation
 /// `pid`/`name` describe the *responsible* app where one exists: Safari's
 /// `com.apple.WebKit.Networking` helper and Chrome's network helper both
 /// attribute to their parent app, which is what a user expects to see.
-public struct ClientProcess: Hashable, Sendable {
+public struct ClientProcess: Hashable, Codable, Sendable {
     public let pid: Int32
     /// Human-readable name: the app's display name, else the executable name.
     public let name: String

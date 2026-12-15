@@ -39,7 +39,9 @@ public struct SharedFlowRecord: Codable, Identifiable, Sendable, Equatable {
     // Optional for the same reason; nil when there were none.
     public var responseTrailers: [HTTPHeader]?
 
-    public init(from flow: Flow) {
+    /// - Parameter capped: limit bodies and WebSocket messages for the App
+    ///   Group file; pass false to keep all of them.
+    public init(from flow: Flow, capped: Bool = true) {
         self.id = flow.id
         self.startedAt = flow.startedAt
         self.completedAt = flow.completedAt
@@ -58,14 +60,14 @@ public struct SharedFlowRecord: Codable, Identifiable, Sendable, Equatable {
         self.bypassed = flow.bypassed
         self.requestHeaders = flow.requestHeaders
         self.responseHeaders = flow.responseHeaders
-        self.requestBody = flow.requestBody.map { $0.prefix(Self.bodyCap) }
-        self.responseBody = flow.responseBody.map { $0.prefix(Self.bodyCap) }
+        self.requestBody = flow.requestBody.map { capped ? $0.prefix(Self.bodyCap) : $0 }
+        self.responseBody = flow.responseBody.map { capped ? $0.prefix(Self.bodyCap) : $0 }
         self.responseTrailers = flow.responseTrailers.isEmpty ? nil : flow.responseTrailers
         if flow.isWebSocket {
             let messages = flow.webSocketMessages
-            let kept = messages.suffix(Self.webSocketMessageCap)
+            let kept = capped ? messages.suffix(Self.webSocketMessageCap) : messages[...]
             self.isWebSocket = true
-            self.webSocketMessages = kept.map { $0.truncated(to: Self.webSocketPayloadCap) }
+            self.webSocketMessages = kept.map { capped ? $0.truncated(to: Self.webSocketPayloadCap) : $0 }
             self.webSocketMessagesDropped = flow.webSocketMessagesDropped + (messages.count - kept.count)
         }
     }
