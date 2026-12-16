@@ -42,6 +42,12 @@ Intel. The iOS app is coming soon.
 - WebSocket monitor: messages live as they arrive, with direction, timestamps,
   sizes, direction and text filters, and each payload viewable as JSON, text
   or hex. GraphQL subscriptions over WebSocket are decoded
+- Server-Sent Events: each event of a stream listed as it arrives, with its type,
+  ID and data as text or JSON
+- Write a request from scratch, or edit a captured one, and send it from the app.
+  The response is inspected like any other, and a long stream can be stopped
+- Save requests with their responses and organize them in folders. They stay on
+  the device after traffic is cleared, until you delete them
 - Pin requests to the top, highlight them in color and add searchable notes;
   everything marked is collected in one list
 - Save a capture session to a file and open it later, notes included, while live
