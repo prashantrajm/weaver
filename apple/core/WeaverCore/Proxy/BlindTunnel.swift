@@ -38,6 +38,8 @@ enum BlindTunnel {
         // side connects. The caller has already removed the CONNECT sniffer.
         let clientGlue = GlueHandler(peer: toOrigin, initial: initialClientBytes)
         let originGlue = GlueHandler(peer: toClient)
+        clientGlue.other = originGlue
+        originGlue.other = clientGlue
 
         do {
             try clientChannel.pipeline.syncOperations.addHandler(clientGlue, name: "glue")
@@ -73,15 +75,42 @@ enum BlindTunnel {
 
 /// Forwards inbound bytes to its peer channel, buffering until the peer exists.
 /// One instance sits in each of the two tunnelled channels' pipelines.
-final class GlueHandler: ChannelInboundHandler {
+///
+/// It only reads while the peer can take more, so a fast sender waits for a
+/// slow receiver instead of filling memory.
+final class GlueHandler: ChannelDuplexHandler {
     typealias InboundIn = ByteBuffer
+    typealias OutboundIn = ByteBuffer
+    typealias OutboundOut = ByteBuffer
 
     private let peer: ChannelBox
     private var pending: [ByteBuffer]
+    private var context: ChannelHandlerContext?
+    private var hasHeldRead = false
+    /// The handler on the peer's channel, which reads what this one writes.
+    weak var other: GlueHandler?
 
     init(peer: ChannelBox, initial: ByteBuffer? = nil) {
         self.peer = peer
         self.pending = initial.map { [$0] } ?? []
+    }
+
+    func handlerAdded(context: ChannelHandlerContext) { self.context = context }
+    func handlerRemoved(context: ChannelHandlerContext) { self.context = nil }
+
+    func read(context: ChannelHandlerContext) {
+        if peer.channel?.isWritable == true { context.read() } else { hasHeldRead = true }
+    }
+
+    func channelWritabilityChanged(context: ChannelHandlerContext) {
+        if context.channel.isWritable { other?.resumeReading() }
+        context.fireChannelWritabilityChanged()
+    }
+
+    private func resumeReading() {
+        guard hasHeldRead, peer.channel?.isWritable == true else { return }
+        hasHeldRead = false
+        context?.read()
     }
 
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
@@ -95,6 +124,7 @@ final class GlueHandler: ChannelInboundHandler {
 
     /// Flush bytes that arrived before the peer channel was ready.
     func flushPending() {
+        defer { resumeReading() }
         guard let peerChannel = peer.channel, !pending.isEmpty else { return }
         for buffer in pending { peerChannel.write(buffer, promise: nil) }
         peerChannel.flush()
@@ -102,7 +132,10 @@ final class GlueHandler: ChannelInboundHandler {
     }
 
     func channelInactive(context: ChannelHandlerContext) {
-        peer.channel?.close(promise: nil)
+        // Close once everything before it is written, so the end isn't lost.
+        if let peer = peer.channel {
+            peer.writeAndFlush(ByteBuffer()).whenComplete { _ in peer.close(promise: nil) }
+        }
         context.fireChannelInactive()
     }
 

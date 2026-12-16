@@ -12,10 +12,17 @@ public protocol ProxyEventHandler: AnyObject, Sendable {
     /// Fired when an already-started flow mutates in place (e.g. a new
     /// WebSocket frame is appended). Optional; defaults to a no-op.
     func flowDidUpdate(_ flow: Flow)
+    /// A piece of a body, as it is relayed. Return true to take care of saving
+    /// it; the flow then never holds that body. The next piece waits for this
+    /// to return. Optional; by default the proxy collects bodies in the flow.
+    func saveBody(_ chunk: ByteBuffer, _ part: BodyPart, of flow: Flow) async -> Bool
 }
+
+public enum BodyPart: Sendable { case request, response }
 
 public extension ProxyEventHandler {
     func flowDidUpdate(_ flow: Flow) {}
+    func saveBody(_ chunk: ByteBuffer, _ part: BodyPart, of flow: Flow) async -> Bool { false }
 }
 
 public enum ProxyState: Equatable, Sendable {
