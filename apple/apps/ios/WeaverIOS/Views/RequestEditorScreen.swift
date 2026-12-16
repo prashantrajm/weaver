@@ -3,7 +3,7 @@ import SwiftUI
 import WeaverCore
 import InspectorKit
 
-/// Edit a captured request and send it again. Presented as a sheet: method
+/// Edit a captured request and send it again, or write a new one. Presented as a sheet: method
 /// and URL up top, then query parameters, headers (each can be switched off
 /// without deleting it) and the body. A summary of what changed sits above,
 /// with Reset. Send hands the request to the store, which adds it to the
@@ -29,23 +29,29 @@ struct RequestEditorScreen: View {
         self.onSend = onSend
     }
 
+    init(composing onSend: @escaping (Flow) -> Void) {
+        _editor = StateObject(wrappedValue: .compose())
+        self.onSend = onSend
+    }
+
     var body: some View {
         NavigationStack {
             Form {
                 requestLine
-                if editor.isModified { changesSection }
+                if editor.isModified, !editor.isNew { changesSection }
                 if editor.draft.bodyIsIncomplete { incompleteBodySection }
                 if editor.canEditQuery { querySection }
                 headersSection
                 bodySection
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("Edit Request")
+            .navigationTitle(editor.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
             .interactiveDismissDisabled(editor.isModified)
-            .confirmationDialog("Discard your changes?", isPresented: $confirmDiscard, titleVisibility: .visible) {
-                Button("Discard Changes", role: .destructive) { dismiss() }
+            .onAppear { if editor.isNew { focus = .url } }
+            .confirmationDialog(editor.isNew ? "Discard this request?" : "Discard your changes?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                Button(editor.isNew ? "Discard Request" : "Discard Changes", role: .destructive) { dismiss() }
                 Button("Keep Editing", role: .cancel) {}
             }
         }
@@ -108,7 +114,7 @@ struct RequestEditorScreen: View {
                     .lineLimit(1...6)
             }
         } footer: {
-            if let error = editor.validationError {
+            if let error = editor.visibleError {
                 Label(error.localizedDescription, systemImage: "exclamationmark.circle")
                     .foregroundStyle(.red)
             }

@@ -16,9 +16,11 @@ struct TrafficScreen: View {
     @EnvironmentObject var tunnel: TunnelController
     @EnvironmentObject var marks: FlowMarks
     @State private var isOpeningSession = false
+    @State private var isComposing = false
+    @State private var path = NavigationPath()
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             content
             .navigationTitle("Traffic")
             .navigationBarTitleDisplayMode(.inline)
@@ -48,6 +50,9 @@ struct TrafficScreen: View {
             }
             .navigationDestination(for: TunnelRecordID.self) { ref in
                 TunnelConnectionDetailScreen(recordID: ref.value)
+            }
+            .sheet(isPresented: $isComposing) {
+                RequestEditorScreen(composing: { path.append($0.id) })
             }
             .fileImporter(isPresented: $isOpeningSession, allowedContentTypes: [.data]) { result in
                 switch result {
@@ -174,6 +179,7 @@ struct TrafficScreen: View {
         }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
+                Button("New Request…", systemImage: "square.and.pencil") { isComposing = true }
                 Toggle("Recording", isOn: $store.isRecording)
                 Toggle("Block HTTP/3 (keep capturable)", isOn: $store.blockHTTP3)
                 Section {
