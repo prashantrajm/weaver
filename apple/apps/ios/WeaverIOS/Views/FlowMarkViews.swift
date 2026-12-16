@@ -43,21 +43,20 @@ struct NoteEditorSheet: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        NavigationStack {
+        SheetFrame(title: "Note", confirm: .init(title: "Save") {
+            marks.setNote(text, for: flow.id)
+            dismiss()
+        }, close: { dismiss() }) {
             TextEditor(text: $text)
                 .focused($focused)
-                .padding(.horizontal, 12)
-                .navigationTitle("Note")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel", role: .cancel) { dismiss() }
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Save") {
-                            marks.setNote(text, for: flow.id)
-                            dismiss()
-                        }
+                .scrollContentBackground(.hidden)
+                .padding(.horizontal, 14)
+                .overlay(alignment: .topLeading) {
+                    if text.isEmpty {
+                        Text("What to remember about this request…")
+                            .foregroundStyle(.inkFaint)
+                            .padding(.horizontal, 19).padding(.top, 8)
+                            .allowsHitTesting(false)
                     }
                 }
         }
@@ -75,22 +74,20 @@ struct SessionBanner: View {
     let close: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "doc.text.magnifyingglass").foregroundStyle(.tint)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(session.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+        HStack(spacing: 12) {
+            Image(systemName: "doc.text.magnifyingglass").foregroundStyle(.brand)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(session.name).font(.subheadline.weight(.semibold)).foregroundStyle(.ink).lineLimit(1)
                 Text(session.skipped > 0
                      ? "Saved session · \(session.skipped) unreadable entries left out"
                      : "Saved session · live capture is hidden")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.inkMuted)
             }
             Spacer(minLength: 0)
-            Button("Close", action: close)
-                .font(.subheadline.weight(.medium))
-                .buttonStyle(.glass)
+            Button("Close", action: close).buttonStyle(.pill)
         }
-        .padding(.horizontal, 14).padding(.vertical, 8)
-        .glassEffect(.regular, in: .rect(cornerRadius: 18))
+        .padding(.leading, 16).padding(.trailing, 10).padding(.vertical, 10)
+        .background(.surface, in: .rect(cornerRadius: 20))
         .padding(.horizontal, 16)
     }
 }

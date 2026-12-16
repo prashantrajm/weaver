@@ -19,7 +19,7 @@ struct CopyButton: View {
         } label: {
             Image(systemName: copied ? "checkmark" : "doc.on.doc")
                 .font(.system(size: 11))
-                .foregroundStyle(copied ? .green : .secondary)
+                .foregroundStyle(copied ? .success : .inkMuted)
         }
         .buttonStyle(.plain)
         .help(help)

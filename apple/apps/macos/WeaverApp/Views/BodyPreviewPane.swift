@@ -25,7 +25,7 @@ private struct PreviewCaption: View {
     var body: some View {
         Text(text)
             .font(.caption.monospacedDigit())
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.inkMuted)
             .padding(.vertical, 6)
     }
 }
@@ -104,7 +104,7 @@ private struct FontPreviewPane: View {
                     VStack(alignment: .leading, spacing: 14) {
                         Text(font.characters).font(font.font(size: 22)).lineSpacing(6)
                         if font.hasLetters {
-                            Divider()
+                            Hairline()
                             ForEach(FontPreview.sizes, id: \.self) { size in
                                 Text(FontPreview.sentence).font(font.font(size: size))
                             }

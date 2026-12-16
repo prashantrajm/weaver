@@ -17,6 +17,12 @@ struct WeaverApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var controller = CaptureController()
 
+    init() {
+        // Selection and focus follow the accent color. Graphite keeps them
+        // neutral whatever the Mac's own accent is.
+        UserDefaults.standard.set(-1, forKey: "AppleAccentColor")
+    }
+
     var body: some Scene {
         Window("Weaver", id: "main") {
             ContentView()
@@ -24,8 +30,10 @@ struct WeaverApp: App {
                 .environmentObject(controller.marks)
                 .environmentObject(controller.saved)
                 .frame(minWidth: 1100, minHeight: 700)
+                .tint(.brand)
+                .preferredColorScheme(.dark)
         }
-        .windowStyle(.titleBar)
+        .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("New Request…", action: controller.compose)

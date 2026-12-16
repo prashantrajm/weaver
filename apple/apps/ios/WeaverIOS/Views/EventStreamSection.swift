@@ -18,15 +18,11 @@ struct EventStreamSection: View {
             if flow.completedAt == nil {
                 Label("Live", systemImage: "dot.radiowaves.left.and.right")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.green)
+                    .foregroundStyle(.success)
             }
         } content: {
             VStack(alignment: .leading, spacing: 10) {
-                TextField("Filter events", text: $query)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .glassEffect(.regular, in: .capsule)
+                SearchField(prompt: "Filter events", text: $query)
 
                 if !model.isLoaded {
                     ProgressView().frame(maxWidth: .infinity)
@@ -48,7 +44,7 @@ struct EventStreamSection: View {
                                     UIPasteboard.general.string = event.data
                                 }
                             }
-                            Divider()
+                            Hairline()
                         }
                     }
                 }
@@ -66,7 +62,7 @@ private struct EventRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(event.type)
                     .font(.caption.weight(.semibold).monospaced())
-                    .foregroundStyle(event.isComplete ? Color.purple : .orange)
+                    .foregroundStyle(event.isComplete ? Color.violet : .warning)
                     .lineLimit(1)
                 Text(EventStreamPresentation.preview(event))
                     .font(.caption.monospaced())
@@ -74,12 +70,12 @@ private struct EventRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(EventStreamPresentation.metadata(event))
                     .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.inkMuted)
                     .lineLimit(1)
             }
             Image(systemName: "chevron.right")
                 .font(.caption2.weight(.semibold))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.inkFaint)
         }
         .padding(.vertical, 8)
         .contentShape(Rectangle())
@@ -100,10 +96,10 @@ private struct EventScreen: View {
                         Text("The stream ended before this event did. Browsers ignore it.").font(.caption2)
                     }
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.inkMuted)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
-                .background(.bar)
+                .background(.surface)
             }
     }
 }

@@ -21,7 +21,7 @@ struct SetupGuideScreen: View {
                 ReadyBanner(ready: ready)
 
                 Text("Two steps to start capturing this device's network traffic — no Wi-Fi proxy setup.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(.inkMuted)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 VPNCard()
@@ -30,9 +30,7 @@ struct SetupGuideScreen: View {
             }
             .padding(16)
         }
-        .navigationTitle("Setup Guide")
-        .navigationBarTitleDisplayMode(.inline)
-        .background(.background)
+        .screen("Setup Guide")
         .onAppear { store.refreshTrustStatus() }
     }
 }
@@ -43,34 +41,21 @@ private struct ReadyBanner: View {
     var body: some View {
         HStack(spacing: 14) {
             Image(systemName: ready ? "checkmark.seal.fill" : "seal")
-                .font(.system(size: 34))
-                .foregroundStyle(ready ? .white : .secondary)
+                .font(.system(size: 28, weight: .medium))
+                .foregroundStyle(ready ? Color.success : .inkMuted)
             VStack(alignment: .leading, spacing: 3) {
-                Text(ready ? "Ready to Intercept" : "Not ready yet")
-                    .font(.title3.weight(.bold))
-                    .foregroundStyle(ready ? .white : .primary)
+                Text(ready ? "Ready to intercept" : "Not ready yet")
+                    .font(.headline).foregroundStyle(.ink)
                 Text(ready ? "All systems configured correctly"
                            : "Finish the steps below to start capturing")
-                    .font(.subheadline)
-                    .foregroundStyle(ready ? .white.opacity(0.9) : .secondary)
-            }
-            Spacer()
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            if ready {
-                RoundedRectangle(cornerRadius: 22)
-                    .fill(LinearGradient(colors: [.green, .green.opacity(0.75)],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .font(.footnote).foregroundStyle(.inkMuted)
             }
         }
-        .glassEffect(ready ? .clear : .regular, in: .rect(cornerRadius: 22))
+        .card(ready ? .success.opacity(0.12) : .surface)
     }
 }
 
 /// VPN extension gate: enable/disable the packet tunnel and show its live state.
-/// Shown in the Setup Guide and on the Traffic tab's empty state.
 struct VPNCard: View {
     @EnvironmentObject var store: IOSCaptureStore
     @EnvironmentObject var tunnel: TunnelController
@@ -85,9 +70,9 @@ struct VPNCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(on ? "VPN Extension Enabled" : "VPN Extension")
                         .font(.headline)
-                        .foregroundStyle(on ? .green : .primary)
+                        .foregroundStyle(on ? .success : .ink)
                     Text(tunnel.statusText)
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(.inkMuted)
                 }
                 Spacer()
             }
@@ -101,25 +86,21 @@ struct VPNCard: View {
             } label: {
                 Label(on ? "Turn Off" : "Turn On Capture",
                       systemImage: on ? "stop.fill" : "bolt.fill")
-                    .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.glassProminent)
-            .tint(on ? .red : .green)
+            .buttonStyle(.block(on ? .stop : .primary))
             // The extension decrypts with the CA the app exports on launch, so
             // wait for it before the first start.
             .disabled(busy || tunnel.isTransitioning || store.authority == nil)
 
             if let err = tunnel.lastError {
-                Text(err).font(.caption).foregroundStyle(.red)
+                Text(err).font(.caption).foregroundStyle(.danger)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text("The first time, iOS asks you to allow the VPN configuration. Capture runs in a background extension, so it keeps working when Weaver isn't open.")
-                .font(.caption2).foregroundStyle(.secondary)
+                .font(.caption2).foregroundStyle(.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: .rect(cornerRadius: 18))
+        .card()
     }
 
     private var statusDot: some View {
@@ -135,9 +116,9 @@ struct VPNCard: View {
 
     private var dotColor: Color {
         switch tunnel.status {
-        case .connected: return .green
-        case .connecting, .reasserting, .disconnecting: return .orange
-        default: return .secondary
+        case .connected: return .success
+        case .connecting, .reasserting, .disconnecting: return .warning
+        default: return .inkMuted
         }
     }
 }

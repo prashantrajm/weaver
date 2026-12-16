@@ -13,9 +13,9 @@ struct DetailPaneView: View {
         if let flow {
             VStack(spacing: 0) {
                 summaryBar(flow)
-                Divider()
+                Hairline()
                 if flow.bypassed {
-                    NoticeView(icon: "lock.open", tint: .secondary,
+                    NoticeView(icon: "lock.open", tint: .inkMuted,
                                title: "Tunnelled \(flow.host) without decryption",
                                message: flow.error ?? "This host is on the bypass list, so its traffic passed through untouched — the app's own TLS is intact and no plaintext was captured.")
                 } else if flow.tlsInterceptionFailed {
@@ -60,24 +60,18 @@ struct DetailPaneView: View {
                 }
             }
         } else {
-            VStack {
-                Image(systemName: "arrow.up.left.and.arrow.down.right")
-                    .font(.system(size: 28)).foregroundStyle(.tertiary)
-                Text("Select a request to inspect")
-                    .foregroundStyle(.secondary).padding(.top, 6)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            EmptyPane(text: "Select a request to inspect")
         }
     }
 
     private func summaryBar(_ flow: Flow) -> some View {
         HStack(spacing: 8) {
             Text(flow.method)
-                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                .padding(.horizontal, 6).padding(.vertical, 2)
-                .background(RoundedRectangle(cornerRadius: 4).fill(Color.accentColor.opacity(0.2)))
+                .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                .foregroundStyle(FlowPresentation.methodColor(flow.method))
             if let code = flow.statusCode {
-                Text("\(code)").font(.system(size: 11, weight: .bold, design: .monospaced))
+                Text("\(code)").font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                    .foregroundStyle(FlowPresentation.statusCodeColor(code))
             }
             if let graphQL = flow.graphQL {
                 GraphQLKindBadge(kind: graphQL.operations.first?.kind)
@@ -86,30 +80,29 @@ struct DetailPaneView: View {
                     .lineLimit(1)
             }
             Text(flow.url.absoluteString)
-                .font(.system(size: 11)).foregroundStyle(.secondary)
+                .font(.system(size: 11)).foregroundStyle(.inkMuted)
                 .lineLimit(1).truncationMode(.middle)
                 .textSelection(.enabled)
             CopyButton(text: { flow.url.absoluteString }, help: "Copy URL")
             Spacer()
             if !flow.bypassed, !flow.tlsInterceptionFailed {
                 Text(FlowPresentation.exchangeSummary(flow))
-                    .font(.system(size: 10).monospacedDigit()).foregroundStyle(.secondary)
+                    .font(.system(size: 10).monospacedDigit()).foregroundStyle(.inkMuted)
                     .fixedSize()
                     .help("Sent \(FlowPresentation.timestamp(flow.startedAt)). Sizes are as transferred.")
             }
             if let error = flow.error {
-                Text(error).font(.caption).foregroundStyle(.red).lineLimit(1)
+                Text(error).font(.caption).foregroundStyle(.danger).lineLimit(1)
             }
             if !isSaved {
                 Button("Save", systemImage: "bookmark") { controller.savedForm = SavedRequestForm(saving: flow) }
-                    .buttonStyle(.borderless)
-                    .font(.system(size: 11))
+                    .buttonStyle(.icon)
                     .disabled(!SavedRequests.canSave(flow))
                     .help("Keep this request and its response in the app")
             }
             if controller.sender.isSending(flow) {
                 Button("Stop", systemImage: "stop.fill") { controller.sender.stop(flow) }
-                    .controlSize(.small)
+                    .buttonStyle(.pill(.stop))
             }
             if flow.canResend {
                 Menu {
@@ -127,7 +120,7 @@ struct DetailPaneView: View {
                 CopyAsMenu(flow: flow)
             }
         }
-        .padding(.horizontal, 10).padding(.vertical, 6)
+        .padding(.horizontal, 14).frame(minHeight: 42)
     }
 }
 
@@ -196,31 +189,30 @@ private struct MessagePane: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.inkMuted)
                 if activeTab != .preview {
                     CopyButton(text: copyableText, help: "Copy \(activeTab.rawValue.lowercased())")
                 }
                 if let grpc {
                     Text(GRPCPresentation.note(grpc, size: encodedSize))
-                        .font(.system(size: 10)).foregroundStyle(.tertiary)
+                        .font(.system(size: 10)).foregroundStyle(.inkFaint)
                         .lineLimit(1)
                         .help(GRPCPresentation.schemaNote(grpc) ?? "")
                 } else if let decoding {
                     Text(FlowPresentation.decodingNote(decoding, encodedSize: encodedSize))
-                        .font(.system(size: 10)).foregroundStyle(.tertiary)
+                        .font(.system(size: 10)).foregroundStyle(.inkFaint)
                         .lineLimit(1)
                         .help("Shown decoded. The proxy relays the body to the app exactly as the server sent it.")
                 }
                 Spacer()
-                Picker("", selection: Binding(get: { activeTab }, set: { tab = $0 })) {
-                    ForEach(tabs, id: \.self) { Text($0.rawValue).tag($0) }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    TabStrip(options: tabs, selection: Binding(get: { activeTab }, set: { tab = $0 })) { $0.rawValue }
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(maxWidth: 480)
+                .defaultScrollAnchor(.trailing)
+                .frame(maxWidth: 520)
             }
             .padding(.horizontal, 10).padding(.vertical, 5)
-            Divider()
+            Hairline()
             if let grpcStatus {
                 GRPCStatusBanner(status: grpcStatus)
             }
@@ -256,10 +248,10 @@ private struct MessagePane: View {
             VStack(spacing: 0) {
                 if let note = grpc.flatMap(GRPCPresentation.schemaNote) {
                     Text(note)
-                        .font(.system(size: 10)).foregroundStyle(.secondary)
+                        .font(.system(size: 10)).foregroundStyle(.inkMuted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 10).padding(.vertical, 5)
-                    Divider()
+                    Hairline()
                 }
                 BodyView(data: readableData, contentType: readableType, raw: false)
             }
@@ -330,15 +322,15 @@ private struct KeyValueList: View {
             HStack(alignment: .top, spacing: 8) {
                 Text(pair.0)
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.inkMuted)
                     .frame(width: 160, alignment: .leading)
                 Text(pair.1)
                     .font(.system(size: 11, design: .monospaced))
                     .textSelection(.enabled)
                 Spacer()
             }
-            .padding(.horizontal, 10).padding(.vertical, 3)
-            Divider().opacity(0.4)
+            .padding(.horizontal, 14).padding(.vertical, 6)
+            Hairline().padding(.leading, 14)
         }
     }
 }
@@ -352,13 +344,13 @@ private struct PinningExplanationView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
                 Image(systemName: "lock.trianglebadge.exclamationmark.fill")
-                    .font(.system(size: 20)).foregroundStyle(.orange)
+                    .font(.system(size: 20)).foregroundStyle(.warning)
                 Text("Couldn't decrypt \(flow.host)")
                     .font(.system(size: 14, weight: .semibold))
             }
 
             Text(flow.error ?? "The TLS handshake with the client failed.")
-                .font(.system(size: 12)).foregroundStyle(.secondary)
+                .font(.system(size: 12)).foregroundStyle(.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
 
             VStack(alignment: .leading, spacing: 6) {
@@ -375,8 +367,8 @@ private struct PinningExplanationView: View {
 
     private func bullet(_ text: String) -> some View {
         HStack(alignment: .top, spacing: 6) {
-            Text("•").font(.system(size: 12, weight: .bold)).foregroundStyle(.secondary)
-            Text(text).font(.system(size: 12)).foregroundStyle(.secondary)
+            Text("•").font(.system(size: 12, weight: .bold)).foregroundStyle(.inkMuted)
+            Text(text).font(.system(size: 12)).foregroundStyle(.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -394,7 +386,7 @@ private struct NoticeView: View {
                 Image(systemName: icon).font(.system(size: 20)).foregroundStyle(tint)
                 Text(title).font(.system(size: 14, weight: .semibold))
             }
-            Text(message).font(.system(size: 12)).foregroundStyle(.secondary)
+            Text(message).font(.system(size: 12)).foregroundStyle(.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer()
         }
@@ -406,7 +398,7 @@ private struct NoticeView: View {
 struct EmptyPane: View {
     let text: String
     var body: some View {
-        Text(text).foregroundStyle(.tertiary).font(.caption)
+        Text(text).foregroundStyle(.inkFaint).font(.caption)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

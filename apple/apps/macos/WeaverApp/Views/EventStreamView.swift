@@ -18,7 +18,7 @@ struct EventStreamView: View {
         VSplitView {
             VStack(spacing: 0) {
                 toolbar
-                Divider()
+                Hairline()
                 if !model.isLoaded {
                     ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if model.events.isEmpty {
@@ -47,15 +47,15 @@ struct EventStreamView: View {
     private var toolbar: some View {
         HStack(spacing: 8) {
             Text(EventStreamPresentation.summary(model.events, of: flow))
-                .font(.system(size: 10).monospacedDigit()).foregroundStyle(.secondary)
+                .font(.system(size: 10).monospacedDigit()).foregroundStyle(.inkMuted)
                 .fixedSize()
             TextField("Filter events", text: $query)
-                .textFieldStyle(.roundedBorder)
-                .controlSize(.small)
+                .font(.system(size: 11))
+                .fieldSurface()
             if flow.completedAt == nil {
                 Label("Live", systemImage: "dot.radiowaves.left.and.right")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.green)
+                    .foregroundStyle(.success)
                     .fixedSize()
             }
         }
@@ -67,14 +67,14 @@ struct EventStreamView: View {
             TableColumn("#") { event in
                 Text("\(event.id + 1)")
                     .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.inkMuted)
             }
             .width(min: 28, ideal: 36)
 
             TableColumn("Event") { event in
                 Text(event.type)
                     .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(event.isComplete ? Color.purple : .orange)
+                    .foregroundStyle(event.isComplete ? Color.violet : .warning)
                     .lineLimit(1)
                     .help(event.isComplete ? event.type : "The stream ended before this event did. Browsers ignore it.")
             }
@@ -87,6 +87,8 @@ struct EventStreamView: View {
             }
         }
         .tableStyle(.inset)
+        .scrollContentBackground(.hidden)
+        .alternatingRowBackgrounds(.disabled)
     }
 }
 
@@ -105,21 +107,16 @@ private struct EventDetail: View {
                 Text(event.type).font(.system(size: 11, weight: .semibold)).lineLimit(1)
                 Text(EventStreamPresentation.metadata(event))
                     .font(.system(size: 10).monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.inkMuted)
                     .lineLimit(1)
                 CopyButton(text: { event.data }, help: "Copy data")
                 Spacer()
                 if isJSON {
-                    Picker("", selection: $tab) {
-                        ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(maxWidth: 180)
+                    TabStrip(options: Tab.allCases, selection: $tab) { $0.rawValue }
                 }
             }
             .padding(.horizontal, 10).padding(.vertical, 5)
-            Divider()
+            Hairline()
             if isJSON, tab == .tree {
                 JSONTreeView(data: data)
             } else {

@@ -11,31 +11,42 @@ import InspectorKit
 /// `TunnelController` (Traffic's Start/Stop button and Settings ▸ Capture).
 /// Settings also hosts the setup guide, certificates, and the secondary Wi-Fi
 /// proxy.
-/// Liquid Glass is system-provided — the floating tab bar, toolbars, and search
-/// field render on glass automatically; we add custom `glassEffect` surfaces only
-/// for app-specific chrome (the capture control, filter chips).
+/// The whole interface is Weaver's own: `Dock` stands in for the tab bar and
+/// `screen(_:)` for the navigation bar. `TabView` only keeps each section alive.
 public struct WeaverRootView: View {
     @StateObject private var store = IOSCaptureStore()
     @StateObject private var inspector = InspectorViewModel()
     @StateObject private var captures = TunnelCaptureReader()
     @StateObject private var tunnel = TunnelController()
-    @AppStorage(AppearanceMode.storageKey) private var appearance: AppearanceMode = .system
+    @AppStorage(AppearanceMode.storageKey) private var appearance: AppearanceMode = .dark
+    @StateObject private var navigator = Navigator()
+    @State private var isTyping = false
 
     public init() {}
 
     public var body: some View {
-        TabView {
-            Tab("Traffic", systemImage: "arrow.left.arrow.right") {
-                TrafficScreen()
+        TabView(selection: $navigator.section) {
+            Tab(value: Navigator.Section.traffic) {
+                TrafficScreen().toolbarVisibility(.hidden, for: .tabBar)
             }
-            Tab("Saved", systemImage: "bookmark") {
-                SavedRequestsScreen()
+            Tab(value: Navigator.Section.saved) {
+                SavedRequestsScreen().toolbarVisibility(.hidden, for: .tabBar)
             }
-            Tab("Settings", systemImage: "gearshape") {
-                SettingsScreen()
+            Tab(value: Navigator.Section.settings) {
+                SettingsScreen().toolbarVisibility(.hidden, for: .tabBar)
             }
         }
-        .tabBarMinimizeBehavior(.onScrollDown)
+        .overlay(alignment: .bottom) {
+            if navigator.isAtRoot, !isTyping {
+                Dock().transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in isTyping = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in isTyping = false }
+        .animation(.snappy(duration: 0.3), value: navigator.isAtRoot)
+        .background { Color.canvas.ignoresSafeArea() }
+        .tint(.ink)
         .preferredColorScheme(appearance.colorScheme)
         .environmentObject(store)
         .environmentObject(store.marks)
@@ -44,6 +55,7 @@ public struct WeaverRootView: View {
         .environmentObject(inspector)
         .environmentObject(captures)
         .environmentObject(tunnel)
+        .environmentObject(navigator)
         .task {
             // The CA is exported to the App Group here; the tunnel needs it to
             // decrypt, so capture controls stay disabled until it's ready.

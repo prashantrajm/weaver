@@ -10,10 +10,10 @@ struct TypeFilterTabs: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                tab(title: "All", isSelected: selection == nil) { selection = nil }
+            HStack(spacing: 2) {
+                TabButton(title: "All", isSelected: selection == nil) { selection = nil }
                 ForEach(kinds, id: \.self) { kind in
-                    tab(title: kind.rawValue, isSelected: selection == kind) {
+                    TabButton(title: kind.rawValue, isSelected: selection == kind) {
                         selection = (selection == kind) ? nil : kind
                     }
                 }
@@ -22,24 +22,10 @@ struct TypeFilterTabs: View {
             .padding(.vertical, 6)
         }
     }
-
-    private func tab(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 11, weight: .medium))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 3)
-                .background(
-                    Capsule().fill(isSelected ? Color.accentColor : Color.secondary.opacity(0.12))
-                )
-                .foregroundStyle(isSelected ? Color.white : Color.primary)
-        }
-        .buttonStyle(.plain)
-    }
 }
 
-/// The main traffic table (M1.3). Columns: status · method · URL · client ·
-/// status code · duration · size · SSL. Row formatting lives in
+/// The main traffic table (M1.3). Columns: outcome · method · URL · client ·
+/// status · duration · size · protocol. Row formatting lives in
 /// `FlowPresentation` so this view stays declarative.
 struct TrafficListView: View {
     @EnvironmentObject var controller: CaptureController
@@ -51,13 +37,15 @@ struct TrafficListView: View {
     var body: some View {
         Table(flows, selection: $selection) {
             TableColumn("") { flow in
+                let outcome = FlowPresentation.outcome(flow)
                 HStack(spacing: 4) {
-                    Circle()
-                        .fill(FlowPresentation.statusDotColor(flow))
-                        .frame(width: 8, height: 8)
+                    Image(systemName: outcome.symbol)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(outcome.color)
+                        .accessibilityLabel(outcome.label)
                     if marks[flow.id].isPinned {
                         Image(systemName: "pin.fill")
-                            .font(.system(size: 9)).foregroundStyle(.orange)
+                            .font(.system(size: 9)).foregroundStyle(.warning)
                             .accessibilityLabel("Pinned")
                     }
                 }
@@ -73,28 +61,29 @@ struct TrafficListView: View {
 
             TableColumn("URL") { flow in
                 let mark = marks[flow.id]
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 5) {
-                        Text(flow.host).font(.system(size: 12, weight: .medium))
-                        if !mark.note.isEmpty {
-                            Label(mark.note, systemImage: "note.text")
-                                .font(.system(size: 11)).foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .help(mark.note)
-                        }
+                HStack(spacing: 6) {
+                    if !flow.isTLS {
+                        Image(systemName: "lock.open").font(.system(size: 10)).foregroundStyle(.inkFaint)
+                            .help("Sent without encryption")
                     }
+                    Text(flow.host).foregroundStyle(.inkMuted).layoutPriority(1)
                     if let graphQL = flow.graphQL {
-                        HStack(spacing: 5) {
-                            Text(graphQL.title)
-                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(GraphQLPresentation.kindColor(graphQL.operations.first?.kind))
-                            Text(flow.path).font(.system(size: 11)).foregroundStyle(.tertiary)
-                        }
-                        .lineLimit(1)
+                        Text(graphQL.title)
+                            .fontWeight(.medium)
+                            .foregroundStyle(GraphQLPresentation.kindColor(graphQL.operations.first?.kind))
                     } else {
-                        Text(flow.path).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                        Text(flow.path).foregroundStyle(.ink)
+                    }
+                    if !mark.note.isEmpty {
+                        Label(mark.note, systemImage: "note.text")
+                            .font(.system(size: 11)).foregroundStyle(.inkFaint)
+                            .help(mark.note)
                     }
                 }
+                .font(.system(size: 12.5))
+                .lineLimit(1).truncationMode(.middle)
+                .frame(minHeight: 22)
+                .help(flow.url.absoluteString)
                 .padding(.horizontal, mark.highlight == nil ? 0 : 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(mark.highlight?.color.opacity(0.25) ?? .clear, in: .rect(cornerRadius: 4))
@@ -102,68 +91,42 @@ struct TrafficListView: View {
             .width(min: 200, ideal: 340)
 
             TableColumn("Client") { flow in
-                Text(FlowPresentation.clientName(flow)).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                Text(FlowPresentation.clientName(flow)).font(.system(size: 11)).foregroundStyle(.inkMuted).lineLimit(1)
             }
             .width(min: 80, ideal: 110)
 
             TableColumn("Status") { flow in
-                if flow.bypassed {
-                    Text("BYPASS")
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .help("Tunnelled without decryption (host on bypass list)")
-                } else if flow.tlsInterceptionFailed {
-                    Text("PINNED")
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.orange)
-                        .help("Client rejected our certificate — likely pinning or CA not trusted on the device")
-                } else if let status = GRPCPresentation.failure(flow) {
-                    Text(status.name)
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(GRPCPresentation.statusColor(status))
-                        .help(status.message ?? "gRPC status \(status.code)")
-                } else if let code = flow.statusCode {
-                    Text("\(code)")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(FlowPresentation.statusCodeColor(code))
-                } else if flow.error != nil {
-                    Text("ERR").font(.system(size: 11, design: .monospaced)).foregroundStyle(.red)
-                } else {
-                    Text("…").foregroundStyle(.secondary)
-                }
+                let status = FlowPresentation.statusText(flow)
+                Text(status.text)
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(status.color)
+                    .help(statusHelp(flow))
             }
             .width(min: 50, ideal: 60)
 
             TableColumn("Duration") { flow in
                 Text(flow.durationMS.map { String(format: "%.0f ms", $0) } ?? "–")
                     .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.inkMuted)
             }
             .width(min: 60, ideal: 74)
 
             TableColumn("Size") { flow in
                 Text(FlowPresentation.sizeLabel(flow))
                     .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.inkMuted)
             }
             .width(min: 60, ideal: 74)
-
-            TableColumn("SSL") { flow in
-                Image(systemName: flow.isTLS ? "lock.fill" : "lock.open")
-                    .font(.system(size: 10))
-                    .foregroundStyle(flow.isTLS ? .green : .secondary)
-            }
-            .width(34)
 
             TableColumn("Proto") { flow in
                 HStack(spacing: 3) {
                     Text(FlowPresentation.protoLabel(flow))
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(flow.isWebSocket ? .purple : .secondary)
+                        .foregroundStyle(flow.isWebSocket ? .violet : .inkMuted)
                     if flow.serverAdvertisedHTTP3 {
                         Text("h3")
                             .font(.system(size: 8, weight: .bold, design: .monospaced))
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(.warning)
                             .help("Server offered HTTP/3; kept on TCP so it stayed capturable")
                     }
                 }
@@ -171,6 +134,8 @@ struct TrafficListView: View {
             .width(60)
         }
         .tableStyle(.inset)
+        .scrollContentBackground(.hidden)
+        .alternatingRowBackgrounds(.disabled)
         .font(.system(size: 12))
         .contextMenu(forSelectionType: Flow.ID.self) { ids in
             if let id = ids.first, let flow = flows.first(where: { $0.id == id }) {
@@ -196,5 +161,12 @@ struct TrafficListView: View {
             }
         }
         .sheet(item: $editingNote) { NoteEditorView(flow: $0) }
+    }
+
+    private func statusHelp(_ flow: Flow) -> String {
+        if flow.bypassed { return "Tunnelled without decryption (host on bypass list)" }
+        if flow.tlsInterceptionFailed { return "Client rejected our certificate — likely pinning or CA not trusted on the device" }
+        if let status = GRPCPresentation.failure(flow) { return status.message ?? "gRPC status \(status.code)" }
+        return flow.error ?? ""
     }
 }

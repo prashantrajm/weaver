@@ -75,7 +75,7 @@ private struct RivePlayer: View {
             .controlSize(.small)
             .disabled(model.phase != .ready)
             .padding(.horizontal, 10).padding(.vertical, 5)
-            Divider()
+            Hairline()
 
             Group {
                 switch model.phase {
@@ -97,7 +97,7 @@ private struct RivePlayer: View {
             Text([model.summary, FlowPresentation.byteString(model.byteCount)]
                     .filter { !$0.isEmpty }.joined(separator: " · "))
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.inkMuted)
                 .padding(.bottom, 6)
         }
         .task { await model.load() }

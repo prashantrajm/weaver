@@ -19,14 +19,9 @@ struct RequestEditorView: View {
             requestLine
             if editor.draft.bodyIsIncomplete {
                 note("Only the start of this body was captured, so the request would send less than the app did.",
-                     icon: "exclamationmark.triangle.fill", color: .orange)
+                     icon: "exclamationmark.triangle.fill", color: .warning)
             }
-            Picker("", selection: $tab) {
-                ForEach(Tab.allCases, id: \.self) { Text(title($0)).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
+            TabStrip(options: Tab.allCases, selection: $tab) { title($0) }
             Group {
                 switch tab {
                 case .query: queryRows
@@ -39,6 +34,7 @@ struct RequestEditorView: View {
         }
         .padding(16)
         .frame(minWidth: 620, idealWidth: 720, minHeight: 440, idealHeight: 520)
+        .sheetSurface()
         .interactiveDismissDisabled(editor.isModified)
         .onAppear { isURLFocused = editor.isNew }
         .confirmationDialog(editor.isNew ? "Discard this request?" : "Discard your changes?",
@@ -54,9 +50,9 @@ struct RequestEditorView: View {
                 ForEach(editor.methodOptions, id: \.self) { Text($0).tag($0) }
             }
             .labelsHidden()
-            .fixedSize()
+            .menuSurface()
             TextField("https://example.com/path", text: $editor.draft.url)
-                .textFieldStyle(.roundedBorder)
+                .fieldSurface()
                 .font(.system(size: 12, design: .monospaced))
                 .focused($isURLFocused)
         }
@@ -84,6 +80,7 @@ struct RequestEditorView: View {
                     }
                 }
                 Button("Add Parameter", systemImage: "plus") { editor.addQueryItem() }
+                    .buttonStyle(.pill)
                     .disabled(!editor.canEditQuery)
             }
             .padding(1)
@@ -111,9 +108,9 @@ struct RequestEditorView: View {
                 } primaryAction: {
                     editor.addHeader()
                 }
-                .fixedSize()
+                .menuSurface()
                 Text("Host and Content-Length are set from the URL and body when sent.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.inkMuted)
             }
             .padding(1)
         }
@@ -124,35 +121,36 @@ struct RequestEditorView: View {
         VStack(alignment: .leading, spacing: 6) {
             if editor.isBinaryBody {
                 Label(editor.bodySummary, systemImage: "doc.zipper")
-                Button("Remove Body", role: .destructive) { editor.clearBody() }
+                Button("Remove Body", role: .destructive) { editor.clearBody() }.buttonStyle(.pill)
             } else {
                 TextEditor(text: $editor.bodyText)
                     .font(.system(size: 12, design: .monospaced))
                     .autocorrectionDisabled()
-                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(.separator))
+                    .editorSurface()
                 HStack(spacing: 8) {
                     Menu(editor.draft.headerValue("Content-Type") ?? "Content Type") {
                         ForEach(RequestEditorViewModel.contentTypePresets, id: \.value) { preset in
                             Button(preset.label) { editor.setContentType(preset.value) }
                         }
                     }
-                    .fixedSize()
+                    .menuSurface()
                     if editor.isJSONBody {
                         Group {
                             Button("Format") { editor.formatJSON() }
                             Button("Minify") { editor.minifyJSON() }
                         }
+                        .buttonStyle(.pill)
                         .disabled(editor.jsonProblem != nil || editor.bodyText.isEmpty)
                     }
                     Spacer()
-                    Text(editor.bodySummary).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    Text(editor.bodySummary).font(.caption.monospacedDigit()).foregroundStyle(.inkMuted)
                 }
                 .controlSize(.small)
                 if let problem = editor.jsonProblem {
-                    note(problem, icon: "exclamationmark.triangle", color: .orange)
+                    note(problem, icon: "exclamationmark.triangle", color: .warning)
                 }
                 if let warning = editor.bodyIgnoredWarning {
-                    note(warning, icon: "info.circle", color: .secondary)
+                    note(warning, icon: "info.circle", color: .inkMuted)
                 }
             }
         }
@@ -161,20 +159,21 @@ struct RequestEditorView: View {
     private var footer: some View {
         HStack(spacing: 8) {
             if let error = editor.visibleError {
-                note(error.localizedDescription, icon: "exclamationmark.circle", color: .red)
+                note(error.localizedDescription, icon: "exclamationmark.circle", color: .danger)
             } else if editor.isModified, !editor.isNew {
                 Text("Edited: \(editor.changeSummary.joined(separator: ", "))")
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                Button("Reset") { editor.reset() }.controlSize(.small)
+                    .font(.caption).foregroundStyle(.inkMuted).lineLimit(1)
+                Button("Reset") { editor.reset() }.buttonStyle(.pill)
             }
             Spacer()
             Button("Cancel", role: .cancel) {
                 if editor.isModified { confirmsDiscard = true } else { dismiss() }
             }
             .keyboardShortcut(.cancelAction)
+            .buttonStyle(.pill)
             Button("Send", action: send)
                 .keyboardShortcut(.return, modifiers: .command)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.pill(.primary))
                 .disabled(!editor.canSend)
         }
     }
@@ -187,16 +186,16 @@ struct RequestEditorView: View {
 
     private func field(_ prompt: String, _ text: Binding<String>) -> some View {
         TextField(prompt, text: text)
-            .textFieldStyle(.roundedBorder)
+            .fieldSurface()
             .font(.system(size: 11, design: .monospaced))
             .autocorrectionDisabled()
     }
 
     private func removeButton(_ action: @escaping () -> Void) -> some View {
-        Button("Remove", systemImage: "minus.circle", action: action)
+        Button("Remove", systemImage: "xmark", action: action)
             .labelStyle(.iconOnly)
             .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.inkMuted)
     }
 
     private func note(_ text: String, icon: String, color: Color) -> some View {

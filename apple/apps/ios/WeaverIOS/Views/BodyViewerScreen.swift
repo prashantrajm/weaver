@@ -33,7 +33,6 @@ struct BodyViewerScreen: View {
 
     @State private var mode: Mode = .body
     @State private var query = ""
-    @State private var searchPresented = false
 
     @State private var documents: [Mode: BodyDocument] = [:]
     @State private var tree: TreePhase = .loading
@@ -55,35 +54,22 @@ struct BodyViewerScreen: View {
 
     var body: some View {
         content
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $query, isPresented: $searchPresented,
-                        placement: .navigationBarDrawer(displayMode: .always),
-                        prompt: mode == .tree ? "Search keys and values" : "Search body")
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .safeAreaInset(edge: .top, spacing: 0) {
-                Picker("Mode", selection: $mode) {
-                    ForEach(modes) { Text($0.rawValue).tag($0) }
+            .screen(title, search: ScreenSearch(text: $query, prompt: mode == .tree ? "Search keys and values" : "Search body")) {
+                Menu {
+                    if let text = document?.text ?? documents[.body]?.text {
+                        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
+                        ShareLink(item: text) { Label("Share", systemImage: "square.and.arrow.up") }
+                    }
+                } label: {
+                    RoundIcon(systemImage: "ellipsis")
                 }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
+                .accessibilityLabel("More")
+            } accessory: {
+                SegmentedBar(options: modes, selection: $mode) { $0.rawValue }
+                    .padding(.horizontal, 16)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if !query.isEmpty { searchBar }
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        if let text = document?.text ?? documents[.body]?.text {
-                            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
-                            ShareLink(item: text) { Label("Share", systemImage: "square.and.arrow.up") }
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                    }
-                }
             }
             .task(id: mode) { await load(mode) }
             .task(id: SearchKey(mode: mode, query: query, ready: document != nil)) { await search() }
@@ -102,8 +88,8 @@ struct BodyViewerScreen: View {
             case .ready(let model):
                 JSONTreeScreenList(model: model)
             case .invalid(let reason):
-                ContentUnavailableView("Couldn't Read the Structure", systemImage: "curlybraces",
-                                       description: Text("\(reason). The body may have been cut off at the capture size limit; Body and Raw still show it."))
+                EmptyState("Couldn\'t read the structure",
+                           message: "\(reason). The body may have been cut off at the capture size limit; Body and Raw still show it.", showsWeb: false)
             }
         case .body, .raw:
             if let document {
@@ -149,21 +135,25 @@ struct BodyViewerScreen: View {
             } else {
                 Text(matches.isEmpty ? "No matches" : "\(currentMatch + 1) of \(matches.count)")
                     .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(matches.isEmpty ? .secondary : .primary)
+                    .foregroundStyle(matches.isEmpty ? .inkMuted : .ink)
                     .contentTransition(.numericText())
                 Spacer()
                 Button("Previous Match", systemImage: "chevron.up") { stepMatch(-1) }
                     .labelStyle(.iconOnly)
+                    .frame(width: 44, height: 44)
                     .disabled(matches.isEmpty)
                 Button("Next Match", systemImage: "chevron.down") { stepMatch(1) }
                     .labelStyle(.iconOnly)
+                    .frame(width: 44, height: 44)
                     .disabled(matches.isEmpty)
             }
         }
-        .buttonStyle(.glass)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .glassEffect(.regular, in: .capsule)
+        .font(.system(size: 16, weight: .medium))
+        .foregroundStyle(.ink)
+        .buttonStyle(.press)
+        .padding(.leading, 18).padding(.trailing, 8)
+        .frame(minHeight: 50)
+        .floatingSurface(.capsule)
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
     }
@@ -243,7 +233,7 @@ struct BodyLinesView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(row.lineNumber.map(String.init) ?? "")
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.inkFaint)
                         .frame(width: CGFloat(digits) * 8, alignment: .trailing)
                     Text(SyntaxTheme.attributed(
                         row.runs,
@@ -265,7 +255,7 @@ private struct TreeMatchCount: View {
     var body: some View {
         Text(model.matchCount == 1 ? "1 match" : "\(model.matchCount) matches")
             .font(.subheadline.monospacedDigit())
-            .foregroundStyle(model.matchCount == 0 ? .secondary : .primary)
+            .foregroundStyle(model.matchCount == 0 ? .inkMuted : .ink)
     }
 }
 
@@ -284,9 +274,7 @@ private struct JSONTreeScreenList: View {
                         Button("Collapse All", systemImage: "chevron.up.2") { model.collapseAll() }
                         Spacer()
                     }
-                    .font(.caption)
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.capsule)
+                    .buttonStyle(.pill)
                 }
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(model.rows) { row in
@@ -312,7 +300,7 @@ private struct JSONTreeScreenList: View {
         }
         .overlay {
             if model.isSearching, model.rows.isEmpty {
-                ContentUnavailableView.search(text: model.searchText)
+                EmptyState("No results", message: "Nothing here matches “\(model.searchText)”.", showsWeb: false)
             }
         }
     }
@@ -325,14 +313,14 @@ private struct JSONTreeRowView: View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             Image(systemName: "chevron.right")
                 .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.inkMuted)
                 .rotationEffect(.degrees(row.isExpanded ? 90 : 0))
                 .opacity(row.isContainer ? 1 : 0)
                 .frame(width: 12)
             if let label = row.displayLabel {
                 Text(label)
-                    .foregroundStyle(row.isArrayElement ? Color.secondary : SyntaxTheme.key)
-                Text(":").foregroundStyle(.secondary)
+                    .foregroundStyle(row.isArrayElement ? Color.inkMuted : SyntaxTheme.key)
+                Text(":").foregroundStyle(.inkMuted)
             }
             Text(row.summary)
                 .foregroundStyle(SyntaxTheme.color(for: row.summaryKind))

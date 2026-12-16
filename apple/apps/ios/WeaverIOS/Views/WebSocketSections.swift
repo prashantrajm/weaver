@@ -21,22 +21,15 @@ struct WebSocketSections: View {
                 if flow.completedAt == nil {
                     Label("Live", systemImage: "dot.radiowaves.left.and.right")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.green)
+                        .foregroundStyle(.success)
                 }
             } content: {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(WebSocketPresentation.summary(flow))
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                    Picker("Direction", selection: $direction) {
-                        ForEach(WebSocketDirectionFilter.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    TextField("Filter payloads", text: $query)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .padding(.horizontal, 12).padding(.vertical, 8)
-                        .glassEffect(.regular, in: .capsule)
+                        .foregroundStyle(.inkMuted)
+                    SegmentedBar(options: WebSocketDirectionFilter.allCases, selection: $direction) { $0.rawValue }
+                    SearchField(prompt: "Filter payloads", text: $query)
 
                     if flow.webSocketMessages.isEmpty {
                         EmptyCard(text: flow.completedAt == nil ? "Waiting for messages…" : "No messages")
@@ -51,7 +44,7 @@ struct WebSocketSections: View {
                                     WebSocketMessageRow(message: message, start: flow.startedAt)
                                 }
                                 .buttonStyle(.plain)
-                                Divider()
+                                Hairline()
                             }
                         }
                     }
@@ -76,7 +69,7 @@ private struct WebSocketMessageRow: View {
                 if let label = WebSocketPresentation.graphQLLabel(message) {
                     Text(label)
                         .font(.caption.weight(.semibold).monospaced())
-                        .foregroundStyle(.purple)
+                        .foregroundStyle(.violet)
                         .lineLimit(1)
                 }
                 Text(WebSocketPresentation.preview(message))
@@ -89,11 +82,11 @@ private struct WebSocketMessageRow: View {
                     Text(FlowPresentation.byteString(message.size))
                 }
                 .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.inkMuted)
             }
             Image(systemName: "chevron.right")
                 .font(.caption2.weight(.semibold))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.inkFaint)
         }
         .padding(.vertical, 8)
         .contentShape(Rectangle())
@@ -120,17 +113,16 @@ private struct WebSocketMessageScreen: View {
                 }
                 .padding(.bottom, 24)
             }
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
+            .screen(title)
         } else {
             BodyViewerScreen(title: title, data: payload, contentType: contentType)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     Text(metadata)
                         .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.inkMuted)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
-                        .background(.bar)
+                        .background(.surface)
                 }
         }
     }

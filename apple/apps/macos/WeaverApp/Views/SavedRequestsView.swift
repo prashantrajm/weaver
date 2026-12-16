@@ -20,14 +20,14 @@ struct SavedRequestsView: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Label(SavedRequests.notice, systemImage: "key")
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                    .font(.system(size: 11)).foregroundStyle(.inkMuted)
                     .lineLimit(2)
                 Spacer()
                 Button("New Folder", systemImage: "folder.badge.plus") { editFolder(.new, name: "") }
-                    .controlSize(.small)
+                    .buttonStyle(.pill)
             }
-            .padding(.horizontal, 10).padding(.vertical, 6)
-            Divider()
+            .padding(.horizontal, 14).padding(.vertical, 6)
+            Hairline()
             VSplitView {
                 list.frame(minHeight: 180)
                 DetailPaneView(flow: opened, isSaved: true).frame(minHeight: 180)
@@ -78,7 +78,7 @@ struct SavedRequestsView: View {
                                 }
                         }
                         if group.requests.isEmpty {
-                            Text("Empty").font(.system(size: 11)).foregroundStyle(.tertiary)
+                            Text("Empty").font(.system(size: 11)).foregroundStyle(.inkFaint)
                         }
                     } header: {
                         if let folder = group.folder {
@@ -92,6 +92,7 @@ struct SavedRequestsView: View {
                 }
             }
             .listStyle(.inset)
+            .scrollContentBackground(.hidden)
         }
     }
 
@@ -108,7 +109,7 @@ struct SavedRequestsView: View {
                 .frame(width: 60, alignment: .leading)
             VStack(alignment: .leading, spacing: 1) {
                 Text(request.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                Text(request.url).font(.system(size: 11)).foregroundStyle(.secondary)
+                Text(request.url).font(.system(size: 11)).foregroundStyle(.inkMuted)
                     .lineLimit(1).truncationMode(.middle)
             }
             Spacer()
@@ -118,7 +119,7 @@ struct SavedRequestsView: View {
                     .foregroundStyle(FlowPresentation.statusCodeColor(code))
             }
             Text(FlowPresentation.timestamp(request.savedAt))
-                .font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary)
+                .font(.system(size: 11).monospacedDigit()).foregroundStyle(.inkMuted)
         }
     }
 }
@@ -133,7 +134,7 @@ struct SavedRequestFormView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(form.title).font(.headline)
             Form {
-                TextField("Name", text: $form.name)
+                TextField("Name", text: $form.name).fieldSurface()
                 Picker("Folder", selection: $form.folder) {
                     Text("None").tag(SavedRequestForm.Folder.none)
                     ForEach(saved.folders) { Text($0.name).tag(SavedRequestForm.Folder.existing($0.id)) }
@@ -141,18 +142,19 @@ struct SavedRequestFormView: View {
                     Text("New Folder…").tag(SavedRequestForm.Folder.new)
                 }
                 if form.folder == .new {
-                    TextField("Folder name", text: $form.newFolderName)
+                    TextField("Folder name", text: $form.newFolderName).fieldSurface()
                 }
             }
             if form.isNew {
                 Label(SavedRequests.notice, systemImage: "key")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
+                    .buttonStyle(.pill)
                 Button("Save") {
                     Task {
                         _ = await form.save(to: saved)
@@ -160,10 +162,12 @@ struct SavedRequestFormView: View {
                     }
                 }
                 .keyboardShortcut(.defaultAction)
+                .buttonStyle(.pill(.primary))
                 .disabled(!form.canSave)
             }
         }
         .padding(16)
         .frame(width: 400)
+        .sheetSurface()
     }
 }

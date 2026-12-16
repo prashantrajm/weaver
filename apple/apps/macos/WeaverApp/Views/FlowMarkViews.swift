@@ -34,26 +34,28 @@ struct NoteEditorView: View {
             Text("Note").font(.headline)
             Text("\(flow.method) \(flow.host)\(flow.path)")
                 .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.inkMuted)
                 .lineLimit(1).truncationMode(.middle)
             TextEditor(text: $text)
                 .font(.body)
                 .frame(height: 120)
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(.separator))
+                .editorSurface()
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
+                    .buttonStyle(.pill)
                 Button("Save") {
                     marks.setNote(text, for: flow.id)
                     dismiss()
                 }
                 .keyboardShortcut(.return, modifiers: .command)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.pill(.primary))
             }
         }
         .padding(16)
         .frame(width: 420)
+        .sheetSurface()
         .onAppear { text = marks[flow.id].note }
     }
 }
@@ -66,19 +68,19 @@ struct SessionBanner: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "doc.text.magnifyingglass").foregroundStyle(.tint)
+            Image(systemName: "doc.text.magnifyingglass").foregroundStyle(.brand)
             Text("Viewing “\(session.name)”").font(.system(size: 12, weight: .semibold)).lineLimit(1)
             if session.skipped > 0 {
-                Text("\(session.skipped) unreadable entries left out").foregroundStyle(.orange)
+                Text("\(session.skipped) unreadable entries left out").foregroundStyle(.warning)
             }
             if isCapturing {
-                Text("Capture continues in the background").foregroundStyle(.secondary)
+                Text("Capture continues in the background").foregroundStyle(.inkMuted)
             }
             Spacer()
-            Button("Close Session", action: close)
+            Button("Close Session", action: close).buttonStyle(.pill)
         }
         .font(.system(size: 11))
-        .padding(.horizontal, 12).padding(.vertical, 6)
-        .background(Color.accentColor.opacity(0.1))
+        .padding(.leading, 16).padding(.trailing, 10).padding(.vertical, 6)
+        .background(Color.brand.opacity(0.08))
     }
 }

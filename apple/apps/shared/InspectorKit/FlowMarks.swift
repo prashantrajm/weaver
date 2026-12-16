@@ -10,12 +10,12 @@ public struct FlowMark: Codable, Equatable, Sendable {
         public var title: String { rawValue.capitalized }
         public var color: Color {
             switch self {
-            case .red: return .red
-            case .orange: return .orange
-            case .yellow: return .yellow
-            case .green: return .green
-            case .blue: return .blue
-            case .purple: return .purple
+            case .red: return .danger
+            case .orange: return .warning
+            case .yellow: return .caution
+            case .green: return .success
+            case .blue: return .info
+            case .purple: return .violet
             }
         }
     }

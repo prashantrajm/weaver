@@ -3,8 +3,8 @@ import WeaverCore
 import InspectorKit
 
 /// Top-level three-region layout — the conventional inspector shell:
-/// sidebar (grouping) · traffic list + type tabs · detail pane, with a toolbar
-/// and a bottom status bar.
+/// sidebar (grouping and capture) beside one inset panel that holds the traffic
+/// list over the detail.
 ///
 /// Screen state and all list/group derivation live in `InspectorViewModel`;
 /// the captured data lives in `CaptureController`. This view just wires them
@@ -14,39 +14,45 @@ struct ContentView: View {
     @EnvironmentObject var marks: FlowMarks
     @EnvironmentObject var saved: SavedRequests
     @StateObject private var model = InspectorViewModel()
+    @AppStorage("sidebar.width") private var sidebarWidth = 236.0
+    @State private var dragStart: Double?
 
     var body: some View {
         let showsSaved = model.sidebarSelection == .saved
         let savedGroups = showsSaved ? saved.groups(matching: model.searchText) : []
         let visibleFlows = marks.pinnedFirst(model.filtered(controller.flows, marks: marks))
-        VStack(spacing: 0) {
-            ProxyToolbar()
-            Divider()
-            if let session = controller.session {
-                SessionBanner(session: session, isCapturing: controller.isRunning, close: controller.closeSession)
-                Divider()
-            }
-            HSplitView {
-                SidebarView(model: model)
-                    .frame(minWidth: 200, idealWidth: 240, maxWidth: 340)
-
+        HStack(spacing: 0) {
+            SidebarView(model: model).frame(width: sidebarWidth)
+            VStack(spacing: 0) {
+                ProxyToolbar(model: model,
+                             visibleCount: showsSaved ? savedGroups.reduce(0) { $0 + $1.requests.count } : visibleFlows.count,
+                             totalCount: showsSaved ? saved.requests.count : controller.flows.count)
+                Hairline()
+                if let session = controller.session {
+                    SessionBanner(session: session, isCapturing: controller.isRunning, close: controller.closeSession)
+                    Hairline()
+                }
                 if showsSaved {
                     SavedRequestsView(groups: savedGroups)
-                        .frame(minWidth: 520)
                 } else {
-                    VStack(spacing: 0) {
-                        HStack(spacing: 0) {
-                            TypeFilterTabs(selection: $model.typeFilter)
-                            FilterButton(filter: $model.filter, flows: controller.flows)
-                                .padding(.horizontal, 10)
-                        }
-                        Divider()
+                    HStack(spacing: 0) {
+                        TypeFilterTabs(selection: $model.typeFilter)
+                        FilterButton(filter: $model.filter, flows: controller.flows)
+                            .padding(.horizontal, 10)
+                    }
+                    Hairline()
+                    if controller.flows.isEmpty {
+                        EmptyCapture(isRunning: controller.isRunning)
+                    } else {
                         VSplitView {
                             TrafficListView(flows: visibleFlows, selection: $model.selectedFlowID)
                                 .overlay {
-                                    if visibleFlows.isEmpty, !controller.flows.isEmpty, !model.search.isSearching,
-                                       model.hasFilters || !model.search.trimmedQuery.isEmpty {
-                                        NoMatchesView(clear: model.clearFilters)
+                                    if visibleFlows.isEmpty, !model.search.isSearching {
+                                        if model.hasFilters || !model.search.trimmedQuery.isEmpty {
+                                            NoMatchesView(clear: model.clearFilters)
+                                        } else {
+                                            EmptyPane(text: "Nothing here yet")
+                                        }
                                     }
                                 }
                                 .frame(minHeight: 180)
@@ -54,15 +60,17 @@ struct ContentView: View {
                                 .frame(minHeight: 180)
                         }
                     }
-                    .frame(minWidth: 520)
                 }
             }
-            Divider()
-            StatusBar(searchText: $model.searchText, searchScope: $model.searchScope,
-                      isSearching: model.search.isSearching, visibleCount: showsSaved ? savedGroups.reduce(0) { $0 + $1.requests.count } : visibleFlows.count,
-                      totalCount: showsSaved ? saved.requests.count : controller.flows.count,
-                      showsSaved: showsSaved)
+            .background(.surface)
+            .clipShape(.rect(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.hairline).allowsHitTesting(false) }
+            .padding([.vertical, .trailing], 8)
+            .overlay(alignment: .leading) { sidebarHandle }
         }
+        .foregroundStyle(.ink)
+        .background(.canvas)
+        .ignoresSafeArea()
         .task(id: model.search.key(for: controller.flows)) {
             await model.search.update(controller.flows)
         }
@@ -97,5 +105,40 @@ struct ContentView: View {
             await controller.bootstrap()
             controller.refreshTrustState()
         }
+    }
+
+    private var sidebarHandle: some View {
+        Color.clear
+            .frame(width: 8)
+            .contentShape(.rect)
+            .offset(x: -5)
+            .onHover { $0 ? NSCursor.resizeLeftRight.push() : NSCursor.pop() }
+            .gesture(DragGesture(coordinateSpace: .global)
+                .onChanged { drag in
+                    let start = dragStart ?? sidebarWidth
+                    dragStart = start
+                    sidebarWidth = min(max(start + drag.translation.width, 200), 360)
+                }
+                .onEnded { _ in dragStart = nil })
+            .accessibilityHidden(true)
+    }
+}
+
+private struct EmptyCapture: View {
+    let isRunning: Bool
+
+    var body: some View {
+        VStack(spacing: 8) {
+            WebBackdrop().frame(width: 300).padding(.bottom, -40)
+            Text(isRunning ? "Waiting for traffic" : "Nothing caught yet")
+                .font(.system(size: 17, weight: .semibold)).foregroundStyle(.ink)
+            Text(isRunning
+                 ? "Requests appear here as apps make them. To capture a phone, set its Wi-Fi proxy to the address on the left."
+                 : "Start capture to see this Mac's requests, or those of a device that uses it as its proxy.")
+                .font(.system(size: 12.5)).foregroundStyle(.inkMuted)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 340)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

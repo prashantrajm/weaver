@@ -13,7 +13,7 @@ struct GRPCStatusSection: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     Text(status.name).font(.subheadline.weight(.bold).monospaced()).foregroundStyle(color)
-                    Text("\(status.code)").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Text("\(status.code)").font(.caption.monospaced()).foregroundStyle(.inkMuted)
                 }
                 if let message = status.message {
                     Text(message).font(.subheadline).textSelection(.enabled)
@@ -21,7 +21,7 @@ struct GRPCStatusSection: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(10)
-            .background(color.opacity(0.1), in: .rect(cornerRadius: 10))
+            .background(color.opacity(0.1), in: .rect(cornerRadius: 16))
         }
     }
 }

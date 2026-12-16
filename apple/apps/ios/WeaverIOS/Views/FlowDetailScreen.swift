@@ -3,13 +3,10 @@ import SwiftUI
 import WeaverCore
 import InspectorKit
 
-/// Per-request detail, laid out flat to give the content the space: a compact
-/// overview (method, status, URL, duration, size) that scrolls away, then a
-/// Request / Response tab bar that stays pinned under the navigation bar.
-/// Each side is a set of plain sections — Query, Authorization (decoded),
-/// Headers (with a raw view) and a Body preview that opens the full-screen
-/// `BodyViewerScreen`. The toolbar steps to the previous / next request on the
-/// same host without going back.
+/// One request in full. An overview (path, then its facts as chips) scrolls
+/// away above Request / Response tabs that stay pinned. Each side is a set of
+/// flat sections. The bar at the bottom steps to the previous or next request
+/// on the same host and resends this one.
 /// When interception failed or the host was bypassed we explain *why* in plain
 /// English instead of showing an empty body.
 struct FlowDetailScreen: View {
@@ -63,23 +60,18 @@ struct FlowDetailScreen: View {
                                        original: flow.replayOf.flatMap { id in
                                            saved?.id == id ? saved : store.flows.first { $0.id == id }
                                        },
-                                       showFlow: show,
-                                       resend: flow.canResend ? { resend(flow) } : nil,
-                                       edit: flow.canResend ? { editing = flow } : nil,
-                                       stop: store.sender.isSending(flow) ? { store.sender.stop(flow) } : nil)
+                                       showFlow: show)
 
                         let note = marks[flow.id].note
                         if !note.isEmpty {
+                            let tint = marks[flow.id].highlight?.color
                             Button { editingNote = flow } label: {
                                 Label(note, systemImage: "note.text")
                                     .font(.subheadline)
                                     .multilineTextAlignment(.leading)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .padding(10)
-                                    .background((marks[flow.id].highlight?.color ?? .secondary).opacity(0.14),
-                                                in: .rect(cornerRadius: 10))
+                                    .card(tint?.opacity(0.14) ?? .surface, cornerRadius: 18)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(.press)
                             .accessibilityHint("Edits the note")
                             .padding(.horizontal, 16)
                             .padding(.bottom, 12)
@@ -87,7 +79,7 @@ struct FlowDetailScreen: View {
 
                         if flow.bypassed {
                             OpaqueFlowExplainer(
-                                icon: "lock.open", tint: .secondary,
+                                icon: "lock.open", tint: .inkMuted,
                                 title: "Tunnelled without decryption",
                                 message: flow.error ?? "This host is on the bypass list, so its traffic passed through untouched — the app's own TLS is intact and no plaintext was captured.")
                                 .padding(16)
@@ -107,52 +99,14 @@ struct FlowDetailScreen: View {
                     }
                 }
             } else {
-                ContentUnavailableView("Request gone", systemImage: "questionmark",
-                                       description: Text("This request was cleared."))
+                EmptyState("Request gone", message: "This request was cleared.")
             }
         }
-        .navigationTitle(flow.map(Self.title) ?? "Request")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                if !isSaved {
-                    Button("Previous Request", systemImage: "chevron.up") { step(-1) }
-                        .disabled((position ?? 0) == 0)
-                    Button("Next Request", systemImage: "chevron.down") { step(1) }
-                        .disabled(position.map { $0 >= siblings.count - 1 } ?? true)
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                if let flow {
-                    Menu {
-                        Button("Copy URL", systemImage: "link") {
-                            UIPasteboard.general.string = flow.url.absoluteString
-                        }
-                        ShareLink(item: flow.url.absoluteString) {
-                            Label("Share URL", systemImage: "square.and.arrow.up")
-                        }
-                        if !isSaved {
-                            Button("Save Request…", systemImage: "bookmark") { saving = SavedRequestForm(saving: flow) }
-                                .disabled(!SavedRequests.canSave(flow))
-                            Section {
-                                FlowMarkMenuItems(flowID: flow.id) { editingNote = flow }
-                            }
-                        }
-                        if flow.canResend {
-                            Section {
-                                ReplayMenuItems(resend: { resend(flow) }, edit: { editing = flow })
-                            }
-                        }
-                        if !flow.bypassed {
-                            Section {
-                                CopyAsMenuItems(flow: flow)
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                    }
-                }
-            }
+        .screen(flow?.host ?? "Request", subtitle: position.map { "\($0 + 1) of \(siblings.count)" }) {
+            if let flow { moreMenu(flow) }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let flow, !isSaved || flow.canResend { actionBar(flow) }
         }
         .sensoryFeedback(.selection, trigger: currentID)
         .sheet(item: $editing) { flow in
@@ -160,6 +114,88 @@ struct FlowDetailScreen: View {
         }
         .sheet(item: $saving) { SavedRequestSheet(form: $0) }
         .sheet(item: $editingNote) { NoteEditorSheet(flow: $0) }
+    }
+
+    private func moreMenu(_ flow: Flow) -> some View {
+        Menu {
+            Button("Copy URL", systemImage: "link") {
+                UIPasteboard.general.string = flow.url.absoluteString
+            }
+            ShareLink(item: flow.url.absoluteString) {
+                Label("Share URL", systemImage: "square.and.arrow.up")
+            }
+            if !isSaved {
+                Button("Save Request…", systemImage: "bookmark") { saving = SavedRequestForm(saving: flow) }
+                    .disabled(!SavedRequests.canSave(flow))
+                Section {
+                    FlowMarkMenuItems(flowID: flow.id) { editingNote = flow }
+                }
+            }
+            if flow.canResend {
+                Section {
+                    ReplayMenuItems(resend: { resend(flow) }, edit: { editing = flow })
+                }
+            }
+            if !flow.bypassed {
+                Section { CopyAsMenuItems(flow: flow) }
+            }
+        } label: {
+            RoundIcon(systemImage: "ellipsis")
+        }
+        .accessibilityLabel("More")
+    }
+
+    private func actionBar(_ flow: Flow) -> some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 0) {
+                if !isSaved {
+                    barButton("Previous Request", "chevron.up") { step(-1) }
+                        .disabled((position ?? 0) == 0)
+                    barButton("Next Request", "chevron.down") { step(1) }
+                        .disabled(position.map { $0 >= siblings.count - 1 } ?? true)
+                    barButton(marks[flow.id].isPinned ? "Unpin" : "Pin",
+                              marks[flow.id].isPinned ? "pin.fill" : "pin") { marks.togglePin(flow.id) }
+                }
+                if flow.canResend {
+                    barButton("Edit and Resend", "square.and.pencil") { editing = flow }
+                }
+            }
+            .padding(.horizontal, 5)
+            .frame(maxWidth: isSaved ? 90 : 300)
+            .floatingSurface(.capsule)
+            if store.sender.isSending(flow) {
+                roundAction("Stop", "stop.fill", color: .danger) { store.sender.stop(flow) }
+            } else if flow.canResend {
+                roundAction("Resend", "arrow.clockwise", color: .ink) { resend(flow) }
+            }
+        }
+        .padding(.horizontal, 22)
+        .padding(.bottom, 4)
+        .padding(.top, 18)
+        .frame(maxWidth: .infinity)
+        .background { BottomFade() }
+    }
+
+    private func barButton(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 18, weight: .medium)).foregroundStyle(.ink)
+                .frame(maxWidth: .infinity, minHeight: 54)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.press)
+        .accessibilityLabel(title)
+    }
+
+    private func roundAction(_ title: String, _ icon: String, color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 19, weight: .semibold)).foregroundStyle(color)
+                .frame(width: 54, height: 54)
+                .floatingSurface(.circle)
+        }
+        .buttonStyle(.press)
+        .accessibilityLabel(title)
     }
 
     private func resend(_ flow: Flow) {
@@ -179,119 +215,98 @@ struct FlowDetailScreen: View {
         guard siblings.indices.contains(target) else { return }
         currentID = siblings[target]
     }
-
-    /// "GET /status": method plus the last path segment, as a compact title.
-    private static func title(_ flow: Flow) -> String {
-        let last = flow.url.lastPathComponent
-        return "\(flow.method) /\(last == "/" ? "" : last)"
-    }
 }
 
-/// Compact, flat overview at the top of the detail: method, status and send
-/// time; the URL; then duration, size, protocol and client on one line. It
-/// scrolls away so the headers and body get the screen.
+/// The path (or GraphQL operation) as a title over the full URL, then the
+/// request's facts as chips.
 private struct OverviewHeader: View {
     let flow: Flow
     /// The captured flow this one replays, while it's still in the list.
     let original: Flow?
     let showFlow: (Flow.ID) -> Void
-    /// Nil when the flow can't be replayed (bypassed, pinned, WebSocket).
-    let resend: (() -> Void)?
-    let edit: (() -> Void)?
-    /// Set while Weaver is sending this request.
-    let stop: (() -> Void)?
     @State private var urlExpanded = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Text(flow.method)
-                    .font(.subheadline.weight(.bold).monospaced())
-                    .foregroundStyle(FlowPresentation.methodColor(flow.method))
-                if let code = flow.statusCode {
-                    Text("\(code)")
-                        .font(.caption.weight(.bold).monospaced())
-                        .padding(.horizontal, 7).padding(.vertical, 2)
-                        .foregroundStyle(FlowPresentation.statusCodeColor(code))
-                        .background(FlowPresentation.statusCodeColor(code).opacity(0.14), in: .capsule)
-                } else if flow.error != nil {
-                    Text("ERR").font(.caption.weight(.bold).monospaced()).foregroundStyle(.red)
-                }
-                Spacer()
-                Text(FlowPresentation.timestamp(flow.startedAt))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-
-            if let graphQL = flow.graphQL {
-                HStack(spacing: 8) {
-                    GraphQLKindBadge(kind: graphQL.operations.first?.kind)
-                    Text(graphQL.operations.count > 1 ? graphQL.title : (graphQL.operations.first?.name ?? "(anonymous)"))
-                        .font(.subheadline.weight(.semibold).monospaced())
-                        .lineLimit(1)
-                }
-            }
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(.ink)
+                .lineLimit(3)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
 
             Text(flow.url.absoluteString)
-                .font(.footnote.monospaced())
+                .font(.caption.monospaced())
+                .foregroundStyle(.inkMuted)
                 .lineLimit(urlExpanded ? nil : 2)
                 .truncationMode(.middle)
                 .textSelection(.enabled)
                 .onTapGesture { withAnimation(.snappy(duration: 0.2)) { urlExpanded.toggle() } }
 
-            HStack(spacing: 12) {
-                if let ms = flow.durationMS, let text = FlowPresentation.durationString(ms) {
-                    Label(text, systemImage: "timer")
-                        .foregroundStyle(FlowPresentation.durationColor(ms))
-                } else if flow.completedAt == nil {
-                    Label("In flight", systemImage: "timer").foregroundStyle(.yellow)
-                }
-                Label(FlowPresentation.sizeLabel(flow), systemImage: flow.isWebSocket ? "arrow.up.arrow.down.circle" : "arrow.down.circle")
-                Label(FlowPresentation.protoLabel(flow), systemImage: flow.isTLS ? "lock.fill" : "lock.open")
-                Spacer(minLength: 0)
-            }
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(.secondary)
-            .labelStyle(.titleAndIcon)
-
-            let client = FlowPresentation.clientName(flow)
-            if !client.isEmpty, !flow.isReplay {
-                Text(client)
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
-            }
+            facts.padding(.horizontal, -6)
 
             if let error = flow.error, !flow.bypassed, !flow.tlsInterceptionFailed {
                 Label(error, systemImage: "exclamationmark.circle")
-                    .font(.caption)
-                    .foregroundStyle(.red)
+                    .font(.footnote)
+                    .foregroundStyle(.danger)
                     .textSelection(.enabled)
             }
 
             if flow.isReplay {
                 ReplayBanner(original: original, showFlow: showFlow)
             }
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 10)
+        .padding(.bottom, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
 
-            if let resend, let edit {
-                HStack(spacing: 8) {
-                    if let stop {
-                        Button("Stop", systemImage: "stop.fill", role: .destructive, action: stop)
-                    }
-                    Button("Resend", systemImage: "arrow.clockwise", action: resend)
-                    Button("Edit and Resend", systemImage: "square.and.pencil", action: edit)
-                    Spacer(minLength: 0)
-                }
-                .font(.caption.weight(.medium))
-                .buttonStyle(.glass)
-                .controlSize(.small)
-                .padding(.top, 2)
+    private var title: String {
+        if let graphQL = flow.graphQL {
+            return graphQL.operations.count > 1 ? graphQL.title : (graphQL.operations.first?.name ?? "(anonymous)")
+        }
+        return flow.url.path().isEmpty ? "/" : flow.url.path()
+    }
+
+    private var facts: some View {
+        let outcome = FlowPresentation.outcome(flow)
+        let status = FlowPresentation.statusText(flow)
+        let client = FlowPresentation.clientName(flow)
+        return WrapLayout(spacing: 6) {
+            fact(flow.method, color: FlowPresentation.methodColor(flow.method), isStrong: true)
+            fact(status.text == "…" ? outcome.label : status.text, icon: outcome.symbol, iconColor: outcome.color, isStrong: true)
+            if let graphQL = flow.graphQL {
+                GraphQLKindBadge(kind: graphQL.operations.first?.kind)
+            }
+            if let ms = flow.durationMS, let text = FlowPresentation.durationString(ms) {
+                fact(text, icon: "timer", iconColor: FlowPresentation.durationColor(ms))
+            }
+            fact(FlowPresentation.sizeLabel(flow), icon: flow.isWebSocket ? "arrow.up.arrow.down" : "arrow.down")
+            fact(FlowPresentation.protoLabel(flow), icon: flow.isTLS ? "lock.fill" : "lock.open")
+            fact(FlowPresentation.timestamp(flow.startedAt), icon: "clock")
+            if !client.isEmpty, client != "—", !flow.isReplay {
+                fact(client, icon: "app.dashed")
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 12)
+        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.surface, in: .rect(cornerRadius: 22))
+    }
+
+    private func fact(_ text: String, icon: String? = nil, iconColor: Color = .inkFaint,
+                      color: Color = .ink, isStrong: Bool = false) -> some View {
+        HStack(spacing: 5) {
+            if let icon {
+                Image(systemName: icon).font(.caption2.weight(.semibold)).foregroundStyle(iconColor)
+            }
+            Text(text).lineLimit(1)
+        }
+        .font(.footnote.weight(isStrong ? .semibold : .regular).monospacedDigit())
+        .foregroundStyle(color)
+        .padding(.horizontal, 10)
+        .frame(minHeight: 28)
+        .background(.raised, in: .capsule)
     }
 }
 
@@ -303,55 +318,27 @@ private struct ReplayBanner: View {
     var body: some View {
         HStack(spacing: 8) {
             Label("Sent from Weaver", systemImage: "arrow.clockwise.circle.fill")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tint)
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.brand)
             Spacer(minLength: 0)
             if let original {
-                Button("View Original") { showFlow(original.id) }
-                    .font(.caption)
-                    .buttonStyle(.borderless)
+                Button("View Original") { showFlow(original.id) }.buttonStyle(.pill)
             }
         }
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(.tint.opacity(0.1), in: .capsule)
+        .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 6)
+        .background(.brand.opacity(0.12), in: .capsule)
     }
 }
 
-/// Full-width Request / Response tabs with a sliding underline. Pinned under
-/// the navigation bar while the sections scroll beneath it.
+/// Request / Response, pinned under the top bar while the sections scroll.
 private struct SideTabBar: View {
     @Binding var selection: FlowDetailScreen.Side
-    @Namespace private var underline
 
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(FlowDetailScreen.Side.allCases, id: \.self) { side in
-                Button {
-                    withAnimation(.snappy(duration: 0.25)) { selection = side }
-                } label: {
-                    VStack(spacing: 8) {
-                        Text(side.rawValue)
-                            .font(.subheadline.weight(selection == side ? .semibold : .regular))
-                            .foregroundStyle(selection == side ? .primary : .secondary)
-                        ZStack {
-                            Capsule().fill(.clear).frame(height: 3)
-                            if selection == side {
-                                Capsule().fill(.tint).frame(height: 3)
-                                    .matchedGeometryEffect(id: "underline", in: underline)
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selection == side ? .isSelected : [])
-            }
-        }
-        .padding(.top, 10)
-        .background(.bar)
-        .overlay(alignment: .bottom) { Divider() }
-        .sensoryFeedback(.selection, trigger: selection)
+        SegmentedBar(options: FlowDetailScreen.Side.allCases, selection: $selection) { $0.rawValue }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .background(.canvas)
     }
 }
 
@@ -460,20 +447,22 @@ struct DetailSection<Accessory: View, Content: View>: View {
                     withAnimation(.snappy(duration: 0.2)) { expanded.toggle() }
                 } label: {
                     HStack(spacing: 8) {
-                        Text(title).font(.title3.weight(.bold))
+                        Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.ink)
                         if let count {
                             Text("\(count)")
                                 .font(.caption.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.inkMuted)
                         }
                         Image(systemName: "chevron.down")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.inkFaint)
                             .rotationEffect(.degrees(expanded ? 0 : -90))
                     }
+                    .frame(minHeight: 34)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                 Spacer()
                 if expanded { accessory() }
             }
@@ -483,8 +472,9 @@ struct DetailSection<Accessory: View, Content: View>: View {
                     .transition(.opacity)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 20)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .overlay(alignment: .bottom) { Hairline() }
     }
 }
 
@@ -494,15 +484,15 @@ private struct KeyValueRows: View {
 
     var body: some View {
         if pairs.isEmpty {
-            Text("None").font(.caption).foregroundStyle(.tertiary)
+            Text("None").font(.caption).foregroundStyle(.inkFaint)
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(pairs.enumerated()), id: \.offset) { index, pair in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(pair.0).font(.subheadline.weight(.medium))
+                        Text(pair.0).font(.caption).foregroundStyle(.inkMuted)
                         Text(pair.1)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
+                            .font(.footnote.monospaced())
+                            .foregroundStyle(.ink)
                             .textSelection(.enabled)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -515,7 +505,7 @@ private struct KeyValueRows: View {
                             UIPasteboard.general.string = "\(pair.0): \(pair.1)"
                         }
                     }
-                    if index < pairs.count - 1 { Divider() }
+                    if index < pairs.count - 1 { Hairline() }
                 }
             }
         }
@@ -537,9 +527,7 @@ struct HeadersSection: View {
                 Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = raw }
                     .labelStyle(.iconOnly)
             }
-            .font(.caption)
-            .buttonStyle(.glass)
-            .buttonBorderShape(.capsule)
+            .buttonStyle(.pill)
         } content: {
             if showRaw {
                 Text(raw)
@@ -547,7 +535,7 @@ struct HeadersSection: View {
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)
-                    .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 10))
+                    .background(.surface, in: .rect(cornerRadius: 16))
             } else {
                 KeyValueRows(pairs: headers.map { ($0.name, $0.value) })
             }
@@ -567,7 +555,7 @@ private struct AuthorizationView: View {
                 Label(info.schemeName, systemImage: "key.fill")
                     .font(.subheadline.weight(.semibold))
                 if case .bearerJWT(let jwt) = info, let alg = jwt.algorithm {
-                    Text(alg).font(.caption2.monospaced()).foregroundStyle(.secondary)
+                    Text(alg).font(.caption2.monospaced()).foregroundStyle(.inkMuted)
                 }
                 Spacer()
                 if case .bearerJWT(let jwt) = info, let exp = jwt.expiresAt {
@@ -575,8 +563,8 @@ private struct AuthorizationView: View {
                     Text(AuthorizationDecoder.relativeExpiry(exp))
                         .font(.caption2.weight(.semibold))
                         .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background((expired ? Color.red : Color.green).opacity(0.15), in: .capsule)
-                        .foregroundStyle(expired ? .red : .green)
+                        .background((expired ? Color.danger : Color.success).opacity(0.15), in: .capsule)
+                        .foregroundStyle(expired ? .danger : .success)
                 }
             }
 
@@ -587,7 +575,7 @@ private struct AuthorizationView: View {
                 jsonBlock("Payload", jwt.payload)
                 token(jwt.token)
                 Text("Decoded, not verified: the signature can't be checked without the issuer's key.")
-                    .font(.caption2).foregroundStyle(.tertiary)
+                    .font(.caption2).foregroundStyle(.inkFaint)
             case .bearer(let value):
                 token(value)
             case .basic(let username, let password):
@@ -596,7 +584,7 @@ private struct AuthorizationView: View {
                     labeled("Password", revealPassword ? password : String(repeating: "•", count: min(password.count, 12)))
                     Spacer()
                     Button(revealPassword ? "Hide" : "Show") { revealPassword.toggle() }
-                        .font(.caption).buttonStyle(.glass).buttonBorderShape(.capsule)
+                        .buttonStyle(.pill)
                 }
             case .other(_, let credentials):
                 token(credentials)
@@ -612,7 +600,7 @@ private struct AuthorizationView: View {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(dates, id: \.0) { label, date in
                     HStack {
-                        Text(label).font(.caption).foregroundStyle(.secondary)
+                        Text(label).font(.caption).foregroundStyle(.inkMuted)
                         Spacer()
                         Text(date.formatted(date: .abbreviated, time: .standard))
                             .font(.caption.monospacedDigit())
@@ -624,7 +612,7 @@ private struct AuthorizationView: View {
 
     private func jsonBlock(_ title: String, _ value: JSONValue) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.inkMuted)
             Text(SyntaxTheme.attributed(
                 SyntaxHighlighter.highlightedChunks(value.prettyPrinted(), language: .json,
                                                     maxLines: .max, maxCharacters: .max).joined().map { $0 }))
@@ -636,14 +624,14 @@ private struct AuthorizationView: View {
     private func token(_ value: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text("Token").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text("Token").font(.caption.weight(.semibold)).foregroundStyle(.inkMuted)
                 Spacer()
                 Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = value }
                     .labelStyle(.iconOnly).font(.caption)
             }
             Text(value)
                 .font(.caption2.monospaced())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.inkMuted)
                 .lineLimit(4)
                 .textSelection(.enabled)
         }
@@ -651,7 +639,7 @@ private struct AuthorizationView: View {
 
     private func labeled(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(label).font(.caption.weight(.semibold)).foregroundStyle(.inkMuted)
             Text(value).font(.caption.monospaced()).textSelection(.enabled)
         }
     }
@@ -683,7 +671,7 @@ private struct BodySection: View {
             DetailSection("Body") {
                 Text(decodingNote ?? FlowPresentation.byteString(data.count))
                     .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.inkMuted)
                     .lineLimit(1)
             } content: {
                 VStack(alignment: .leading, spacing: 10) {
@@ -693,9 +681,8 @@ private struct BodySection: View {
                             RivePreviewScreen(title: title, data: riveData)
                         } label: {
                             Label("Open Player", systemImage: "play.rectangle")
-                                .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.glass)
+                        .buttonStyle(.block(.plain))
                     } else if let preview {
                         BodyPreviewCard(kind: preview, data: data, contentType: contentType, title: title)
                     } else if let document {
@@ -703,24 +690,23 @@ private struct BodySection: View {
                         BodyLinesView(rows: preview.rows, lineCount: document.lineCount)
                             .padding(.vertical, 8)
                             .padding(.trailing, 8)
-                            .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 10))
+                            .background(.surface, in: .rect(cornerRadius: 16))
                         if preview.truncated {
                             Text("\(document.lineCount) lines")
-                                .font(.caption2).foregroundStyle(.tertiary)
+                                .font(.caption2).foregroundStyle(.inkFaint)
                         }
                     } else {
                         ProgressView().frame(maxWidth: .infinity)
                     }
                     if let footnote {
-                        Text(footnote).font(.caption2).foregroundStyle(.secondary)
+                        Text(footnote).font(.caption2).foregroundStyle(.inkMuted)
                     }
                     NavigationLink {
                         BodyViewerScreen(title: title, data: data, contentType: contentType, rawBody: raw)
                     } label: {
                         Label("View Body", systemImage: "arrow.up.left.and.arrow.down.right")
-                            .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.glassProminent)
+                    .buttonStyle(.block)
                 }
             }
             .task(id: data) {
@@ -736,7 +722,7 @@ private struct BodySection: View {
             }
         } else {
             DetailSection("Body") {
-                Text("No body").font(.caption).foregroundStyle(.tertiary)
+                Text("No body").font(.caption).foregroundStyle(.inkFaint)
             }
         }
     }
@@ -748,25 +734,23 @@ private struct PinnedFlowExplainer: View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Couldn't decrypt \(flow.host)", systemImage: "lock.trianglebadge.exclamationmark.fill")
                 .font(.headline)
-                .foregroundStyle(.orange)
+                .foregroundStyle(.warning)
             Text(flow.error ?? "The TLS handshake with the client failed.")
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 8) {
                 Text("Most likely one of:").font(.subheadline.weight(.medium))
                 bullet("The app pins its certificate and rejects any CA it doesn't ship with. Expected for banking and hardened apps — it can't be bypassed here.")
-                bullet("Our CA isn't fully trusted on this device yet. Open the Certificate tab and finish setup, then retry.")
+                bullet("Our CA isn't fully trusted on this device yet. Open Certificates from the dock menu and finish setup, then retry.")
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular.tint(.orange.opacity(0.12)), in: .rect(cornerRadius: 18))
+        .card(.warning.opacity(0.1))
     }
 
     private func bullet(_ text: String) -> some View {
         HStack(alignment: .top, spacing: 6) {
-            Text("•").font(.subheadline.weight(.bold)).foregroundStyle(.secondary)
-            Text(text).font(.subheadline).foregroundStyle(.secondary)
+            Text("•").font(.subheadline.weight(.bold)).foregroundStyle(.inkMuted)
+            Text(text).font(.subheadline).foregroundStyle(.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -780,12 +764,10 @@ private struct OpaqueFlowExplainer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label(title, systemImage: icon).font(.headline).foregroundStyle(tint)
-            Text(message).font(.subheadline).foregroundStyle(.secondary)
+            Text(message).font(.subheadline).foregroundStyle(.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: .rect(cornerRadius: 18))
+        .card()
     }
 }
 
@@ -793,9 +775,9 @@ struct EmptyCard: View {
     let text: String
     var body: some View {
         Text(text)
-            .font(.caption).foregroundStyle(.tertiary)
+            .font(.caption).foregroundStyle(.inkFaint)
             .frame(maxWidth: .infinity, minHeight: 60)
-            .glassEffect(.regular, in: .rect(cornerRadius: 16))
+            .background(.surface, in: .rect(cornerRadius: 16))
     }
 }
 #endif

@@ -3,75 +3,74 @@ import SwiftUI
 import WeaverCore
 import InspectorKit
 
-/// The main capture screen. iPhone default per the plan: a domain-grouped list
-/// (scannable folder rows with per-domain counts), a
-/// content-type filter chip bar, an inline search field, and a
-/// start/stop control in the toolbar that turns the capture VPN on and off.
-/// Tapping a domain pushes its request list; tapping a request pushes the
-/// detail screen.
+/// The main capture screen: hosts with their request counts, narrowed by type
+/// chips, filters and search, then the connections that can't be decrypted.
+/// A host opens its request list.
 struct TrafficScreen: View {
     @EnvironmentObject var store: IOSCaptureStore
     @EnvironmentObject var inspector: InspectorViewModel
     @EnvironmentObject var captures: TunnelCaptureReader
     @EnvironmentObject var tunnel: TunnelController
     @EnvironmentObject var marks: FlowMarks
+    @EnvironmentObject var navigator: Navigator
     @State private var isOpeningSession = false
     @State private var isComposing = false
-    @State private var path = NavigationPath()
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack(path: $navigator.traffic) {
             content
-            .navigationTitle("Traffic")
-            .navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $inspector.searchText, prompt: "Search requests")
-            .searchScopes($inspector.searchScope, activation: .onSearchPresentation) {
-                ForEach(FlowSearchScope.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .task(id: inspector.search.key(for: store.flows)) {
-                await inspector.search.update(store.flows)
-            }
-            .toolbar { toolbarContent }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                VStack(spacing: 0) {
+                .screen("Traffic", subtitle: subtitle, isRoot: true,
+                        search: ScreenSearch(text: $inspector.searchText, prompt: "Search requests",
+                                             scope: $inspector.searchScope)) {
+                    RoundButton("New Request", systemImage: "square.and.pencil") { isComposing = true }
+                    moreMenu
+                } accessory: {
                     if let session = store.session {
                         SessionBanner(session: session, close: store.closeSession)
                     }
                     FilterChipBar(selection: $inspector.typeFilter, filter: $inspector.filter, flows: store.flows)
                 }
-            }
-            .navigationDestination(for: SidebarSelection.self) { selection in
-                DomainRequestsScreen(selection: selection)
-            }
-            .navigationDestination(for: Flow.ID.self) { id in
-                FlowDetailScreen(flowID: id)
-            }
-            .navigationDestination(for: TunnelRecordID.self) { ref in
-                TunnelConnectionDetailScreen(recordID: ref.value)
-            }
-            .sheet(isPresented: $isComposing) {
-                RequestEditorScreen(composing: { path.append($0.id) })
-            }
-            .fileImporter(isPresented: $isOpeningSession, allowedContentTypes: [.data]) { result in
-                switch result {
-                case .success(let url): Task { await store.openSession(url) }
-                case .failure(let error): store.sessionError = error.localizedDescription
+                .task(id: inspector.search.key(for: store.flows)) {
+                    await inspector.search.update(store.flows)
                 }
-            }
-            .alert("Session", isPresented: Binding(get: { store.sessionError != nil },
-                                                   set: { if !$0 { store.sessionError = nil } })) {
-                Button("OK") {}
-            } message: {
-                Text(store.sessionError ?? "")
-            }
-            .onAppear { captures.startPolling() }
-            .onDisappear { captures.stopPolling() }
-            .onChange(of: captures.flowsVersion, initial: true) {
-                store.setTunnelFlows(captures.flows)
-            }
+                .navigationDestination(for: SidebarSelection.self) { selection in
+                    DomainRequestsScreen(selection: selection)
+                }
+                .navigationDestination(for: Flow.ID.self) { id in
+                    FlowDetailScreen(flowID: id)
+                }
+                .navigationDestination(for: TunnelRecordID.self) { ref in
+                    TunnelConnectionDetailScreen(recordID: ref.value)
+                }
+                .routeDestinations()
+                .sheet(isPresented: $isComposing) {
+                    RequestEditorScreen(composing: { navigator.traffic.append($0.id) })
+                }
+                .fileImporter(isPresented: $isOpeningSession, allowedContentTypes: [.data]) { result in
+                    switch result {
+                    case .success(let url): Task { await store.openSession(url) }
+                    case .failure(let error): store.sessionError = error.localizedDescription
+                    }
+                }
+                .alert("Session", isPresented: Binding(get: { store.sessionError != nil },
+                                                       set: { if !$0 { store.sessionError = nil } })) {
+                    Button("OK") {}
+                } message: {
+                    Text(store.sessionError ?? "")
+                }
+                .onAppear { captures.startPolling() }
+                .onDisappear { captures.stopPolling() }
+                .onChange(of: captures.flowsVersion, initial: true) {
+                    store.setTunnelFlows(captures.flows)
+                }
         }
+    }
+
+    private var subtitle: String {
+        let count = store.flows.count
+        let requests = count == 1 ? "1 request" : "\(count) requests"
+        if store.session != nil { return requests }
+        return "\(tunnel.isActive ? (store.isRecording ? "Capturing" : "Paused") : "Not capturing") · \(requests)"
     }
 
     private var tunnelRecords: [TunnelCaptureRecord] {
@@ -96,64 +95,60 @@ struct TrafficScreen: View {
     private var content: some View {
         if store.flows.isEmpty && tunnelRecords.isEmpty && !isNarrowed {
             ScrollView {
-                VStack(spacing: 16) {
+                VStack(spacing: 12) {
                     EmptyCaptureState(isRunning: tunnel.isActive || store.isRunning)
-                        .frame(maxWidth: .infinity)
-                    VPNCard()
-                        .padding(.horizontal, 16)
-                    if store.trustStatus != .trusted {
-                        CertificateNeededCard()
-                            .padding(.horizontal, 16)
+                        .padding(.bottom, 16)
+                    if let error = tunnel.lastError {
+                        Text(error).font(.footnote).foregroundStyle(.danger).card(.danger.opacity(0.1))
                     }
+                    if store.trustStatus != .trusted { CertificateNeededCard() }
                 }
-                .padding(.top, 40)
-                .padding(.bottom, 24)
+                .padding(.horizontal, 16)
+                .padding(.top, 24)
             }
+            .dockInset()
         } else {
+            let filtered = filtered
+            let groups = inspector.domainGroups(filtered)
             List {
                 let markedCount = filtered.count { marks.isMarked($0.id) }
                 if markedCount > 0 {
                     NavigationLink(value: SidebarSelection.marked) {
-                        Label {
-                            Text("Marked").font(.body.weight(.medium))
-                        } icon: {
-                            Image(systemName: "pin.fill").foregroundStyle(.orange)
-                        }
-                        .badge(markedCount)
+                        MarkedRow(count: markedCount)
                     }
+                    .navigationLinkIndicatorVisibility(.hidden)
+                    .flatRow()
                 }
-                if !inspector.domainGroups(filtered).isEmpty {
-                    Section {
-                        ForEach(inspector.domainGroups(filtered)) { group in
-                            NavigationLink(value: SidebarSelection.domain(group.name)) {
-                                DomainRow(group: group)
-                            }
-                            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
-                        }
-                    } header: {
-                        Label("Requests (decrypted)", systemImage: "lock.open.fill")
+                ForEach(groups) { group in
+                    NavigationLink(value: SidebarSelection.domain(group.name)) {
+                        DomainRow(group: group)
                     }
+                    .navigationLinkIndicatorVisibility(.hidden)
+                    .flatRow()
                 }
                 if !tunnelRecords.isEmpty {
-                    Section {
-                        ForEach(tunnelRecords) { record in
-                            NavigationLink(value: TunnelRecordID(value: record.id)) {
-                                TunnelConnectionRow(record: record)
-                            }
-                            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                    ListHeading(title: "Other connections", count: tunnelRecords.count)
+                        .padding(.horizontal, 18).padding(.top, 22).padding(.bottom, 6)
+                        .flatRow()
+                    ForEach(tunnelRecords) { record in
+                        NavigationLink(value: TunnelRecordID(value: record.id)) {
+                            TunnelConnectionRow(record: record)
                         }
-                    } header: {
-                        Label("Other connections", systemImage: "dot.radiowaves.left.and.right")
-                    } footer: {
-                        Text("Non-HTTPS traffic (DNS, QUIC, plain HTTP). A green dot means live, grey means closed. QUIC can't be decrypted — it's part of the honest ceiling.")
+                        .navigationLinkIndicatorVisibility(.hidden)
+                        .flatRow()
                     }
+                    Text("Traffic that isn't HTTPS over TCP: DNS, QUIC and plain HTTP. A green dot means the connection is live. QUIC can't be decrypted.")
+                        .font(.caption).foregroundStyle(.inkFaint)
+                        .padding(.horizontal, 18).padding(.vertical, 12)
+                        .flatRow()
                 }
             }
             .listStyle(.plain)
+            .dockInset()
             .overlay {
                 if filtered.isEmpty, tunnelRecords.isEmpty {
                     if inspector.search.isSearching {
-                        ProgressView("Searching…")
+                        ProgressView()
                     } else {
                         NoMatchesView(clear: inspector.clearFilters)
                     }
@@ -168,38 +163,32 @@ struct TrafficScreen: View {
             && (inspector.hasFilters || !inspector.search.trimmedQuery.isEmpty)
     }
 
-    @ToolbarContentBuilder
-    private var toolbarContent: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            Button("Clear", systemImage: "trash", role: .destructive) {
+    private var moreMenu: some View {
+        Menu {
+            Toggle("Recording", isOn: $store.isRecording)
+            Toggle("Block HTTP/3 (keep capturable)", isOn: $store.blockHTTP3)
+            Section {
+                Button("Open Session or HAR…", systemImage: "folder") { isOpeningSession = true }
+                if !store.flows.isEmpty { SessionShareItems() }
+            } footer: {
+                Text("Session files include passwords and tokens found in requests.")
+            }
+            Button("Clear Traffic", systemImage: "trash", role: .destructive) {
                 store.clear()
                 captures.clear()
             }
             .disabled(store.session != nil || (store.flows.isEmpty && captures.records.isEmpty))
+        } label: {
+            RoundIcon(systemImage: "ellipsis")
         }
-        ToolbarItem(placement: .topBarTrailing) {
-            Menu {
-                Button("New Request…", systemImage: "square.and.pencil") { isComposing = true }
-                Toggle("Recording", isOn: $store.isRecording)
-                Toggle("Block HTTP/3 (keep capturable)", isOn: $store.blockHTTP3)
-                Section {
-                    Button("Open Session or HAR…", systemImage: "folder") { isOpeningSession = true }
-                    if !store.flows.isEmpty { SessionShareItems() }
-                } footer: {
-                    Text("Session files include passwords and tokens found in requests.")
-                }
-            } label: {
-                Image(systemName: "ellipsis")
-            }
-        }
-        ToolbarItem(placement: .topBarTrailing) {
-            Button(tunnel.isActive ? "Stop" : "Start",
-                   systemImage: tunnel.isActive ? "stop.fill" : "play.fill") {
-                Task { await tunnel.toggle() }
-            }
-            .tint(tunnel.isActive ? .red : .green)
-            .disabled(tunnel.isTransitioning || store.authority == nil)
-        }
+        .accessibilityLabel("More")
+    }
+}
+
+extension View {
+    /// Room to scroll the last row clear of the dock.
+    func dockInset() -> some View {
+        contentMargins(.bottom, Dock.height + 32, for: .scrollContent)
     }
 }
 
@@ -208,32 +197,31 @@ private struct TunnelConnectionRow: View {
     let record: TunnelCaptureRecord
 
     var body: some View {
-        HStack(spacing: 12) {
-            ZStack(alignment: .bottomTrailing) {
-                Image(systemName: TunnelConnectionStyle.icon(record))
-                    .font(.system(size: 18))
-                    .foregroundStyle(.tint)
-                    .frame(width: 26)
-                Circle()
-                    .fill(record.closed ? Color.secondary : Color.green)
-                    .frame(width: 8, height: 8)
-                    .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 1.5))
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(record.host)
-                    .font(.subheadline.weight(.medium))
-                    .lineLimit(1).truncationMode(.middle)
-                HStack(spacing: 8) {
-                    Text(record.note).font(.caption2.monospaced()).foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Text("↑\(FlowPresentation.byteString(record.bytesUp)) ↓\(FlowPresentation.byteString(record.bytesDown))")
-                        .font(.caption2.monospaced()).foregroundStyle(.secondary)
+        HStack(spacing: 14) {
+            Image(systemName: TunnelConnectionStyle.icon(record))
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(.inkMuted)
+                .frame(width: 40, height: 40)
+                .background(.surface, in: .circle)
+                .overlay(alignment: .bottomTrailing) {
+                    Circle()
+                        .fill(record.closed ? Color.inkFaint : .success)
+                        .frame(width: 10, height: 10)
+                        .overlay(Circle().stroke(.canvas, lineWidth: 2))
+                        .accessibilityLabel(record.closed ? "Closed" : "Live")
                 }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(record.host)
+                    .font(.subheadline.weight(.medium)).foregroundStyle(.ink)
+                    .lineLimit(1).truncationMode(.middle)
+                Text("\(record.note) · ↑\(FlowPresentation.byteString(record.bytesUp)) ↓\(FlowPresentation.byteString(record.bytesDown))")
+                    .font(.caption.monospacedDigit()).foregroundStyle(.inkMuted)
+                    .lineLimit(1)
             }
-            Spacer()
-            Text(":\(record.port)").font(.caption2.monospaced()).foregroundStyle(.tertiary)
+            Spacer(minLength: 8)
+            Text(verbatim: ":\(record.port)").font(.caption.monospacedDigit()).foregroundStyle(.inkFaint)
         }
-        .padding(.vertical, 2)
+        .padding(.horizontal, 18).padding(.vertical, 9)
     }
 }
 
@@ -254,80 +242,92 @@ enum TunnelConnectionStyle {
     }
 }
 
-/// One folder-style row: a domain, its trust/lock state, and its request count.
+private struct MarkedRow: View {
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "pin.fill")
+                .font(.system(size: 15, weight: .medium)).foregroundStyle(.warning)
+                .frame(width: 40, height: 40)
+                .background(.warning.opacity(0.14), in: .circle)
+            Text("Marked").font(.body.weight(.medium)).foregroundStyle(.ink)
+            Spacer()
+            Text("\(count)").font(.footnote.monospacedDigit()).foregroundStyle(.inkFaint)
+        }
+        .padding(.horizontal, 18).padding(.vertical, 10)
+    }
+}
+
+/// A host: its initial, how many requests it got, how many of those failed,
+/// and when the last one was sent.
 private struct DomainRow: View {
     let group: FlowGroup
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "globe")
-                .font(.system(size: 20))
-                .foregroundStyle(.tint)
-                .frame(width: 28)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(group.name)
-                    .font(.body.weight(.medium))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Text("^[\(group.count) request](inflect: true)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        HStack(spacing: 14) {
+            HostAvatar(group.name)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(group.name)
+                        .font(.body.weight(.medium)).foregroundStyle(.ink)
+                        .lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    if let latest = group.latest {
+                        Text(latest.formatted(date: .omitted, time: .shortened))
+                            .font(.caption.monospacedDigit()).foregroundStyle(.inkFaint)
+                    }
+                }
+                HStack(spacing: 5) {
+                    Text("^[\(group.count) request](inflect: true)").foregroundStyle(.inkMuted)
+                    if group.failures > 0 {
+                        Text("·").foregroundStyle(.inkFaint)
+                        Text("\(group.failures) failed").foregroundStyle(.danger)
+                    }
+                }
+                .font(.footnote)
+                .contentTransition(.numericText())
             }
-            Spacer()
         }
-        .padding(.vertical, 2)
+        .padding(.horizontal, 18).padding(.vertical, 11)
     }
 }
 
 private struct EmptyCaptureState: View {
     let isRunning: Bool
     var body: some View {
-        ContentUnavailableView {
-            Label(isRunning ? "Waiting for traffic" : "Not capturing",
-                  systemImage: "antenna.radiowaves.left.and.right")
-        } description: {
-            Text(isRunning
-                 ? "Requests from this device will appear here as apps make them."
-                 : "Tap the play button in the top right to begin capturing this device's HTTPS traffic.")
-        }
+        EmptyState(isRunning ? "Waiting for traffic" : "Nothing caught yet",
+                   message: isRunning
+                       ? "Requests from this device appear here as apps make them."
+                       : "Tap play to capture this device's HTTPS traffic. The first time, iOS asks you to allow the VPN.")
     }
 }
 
-/// Shown on the empty Traffic tab until the CA is trusted: without it the VPN
+/// Shown while there's no traffic until the CA is trusted: without it the VPN
 /// still captures connections, but HTTPS stays encrypted.
 private struct CertificateNeededCard: View {
     @EnvironmentObject var store: IOSCaptureStore
 
     var body: some View {
-        NavigationLink {
-            CertificateScreen()
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: store.trustStatus == .installedNotTrusted
-                      ? "exclamationmark.triangle.fill" : "checkmark.seal")
-                    .font(.title2)
-                    .foregroundStyle(.orange)
-                VStack(alignment: .leading, spacing: 2) {
+        NavigationLink(value: Route.certificates) {
+            HStack(spacing: 14) {
+                Image(systemName: "checkmark.seal")
+                    .font(.system(size: 20, weight: .medium)).foregroundStyle(.warning)
+                VStack(alignment: .leading, spacing: 3) {
                     Text(store.trustStatus == .installedNotTrusted
                          ? "Turn on Full Trust for the certificate"
                          : "Install the certificate")
-                        .font(.headline)
-                        .foregroundStyle(.primary)
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(.ink)
                     Text("Needed to decrypt HTTPS. Until then, connections show up but stay encrypted.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(.inkMuted)
                         .multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                Chevron()
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .glassEffect(.regular, in: .rect(cornerRadius: 18))
+            .card()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
     }
 }
 
@@ -349,9 +349,9 @@ struct CaptureSetupCard: View {
                     Text("3").font(.caption.weight(.bold).monospaced())
                         .frame(width: 16)
                     Text("Server ")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(.inkMuted)
                     + Text(store.listenHost).font(.subheadline.monospaced())
-                    + Text("  Port ").font(.subheadline).foregroundStyle(.secondary)
+                    + Text("  Port ").font(.subheadline).foregroundStyle(.inkMuted)
                     + Text(verbatim: String(store.listenPort)).font(.subheadline.monospaced())
                     Spacer()
                     Button {
@@ -359,9 +359,8 @@ struct CaptureSetupCard: View {
                     } label: {
                         Image(systemName: "doc.on.doc").font(.caption)
                     }
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.capsule)
-                    .help("Copy server address")
+                    .buttonStyle(.pill)
+                    .accessibilityLabel("Copy server address")
                 }
                 stepLine("4", "Install & trust the CA in Settings ▸ Certificates.")
             }
@@ -371,11 +370,9 @@ struct CaptureSetupCard: View {
             } label: {
                 Label("Open Settings", systemImage: "gearshape")
             }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.capsule)
-            .font(.subheadline)
+            .buttonStyle(.pill)
 
-            Divider()
+            Hairline()
 
             HStack(spacing: 10) {
                 Button {
@@ -383,26 +380,23 @@ struct CaptureSetupCard: View {
                 } label: {
                     Label(selfTestLabel, systemImage: selfTestIcon)
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.pill)
                 .disabled(store.selfTestState == .running)
 
                 if case .passed(let status) = store.selfTestState {
                     Text("HTTP \(status)")
                         .font(.caption.monospaced())
-                        .foregroundStyle(.green)
+                        .foregroundStyle(.success)
                 } else if case .failed = store.selfTestState {
-                    Text("failed").font(.caption).foregroundStyle(.red)
+                    Text("failed").font(.caption).foregroundStyle(.danger)
                 }
                 Spacer()
             }
             Text("The self-test sends one real HTTPS request through the proxy — no Wi-Fi setup needed — so a genuine decrypted flow appears above.")
-                .font(.caption2).foregroundStyle(.secondary)
+                .font(.caption2).foregroundStyle(.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: .rect(cornerRadius: 20))
-        .padding(.horizontal, 16)
+        .card()
     }
 
     private var selfTestLabel: String {
@@ -422,7 +416,7 @@ struct CaptureSetupCard: View {
     private func stepLine(_ n: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 6) {
             Text(n).font(.caption.weight(.bold).monospaced()).frame(width: 16)
-            Text(text).font(.subheadline).foregroundStyle(.secondary)
+            Text(text).font(.subheadline).foregroundStyle(.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

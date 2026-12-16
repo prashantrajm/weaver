@@ -18,7 +18,7 @@ Intel. The iOS app is coming soon.
 - HTTP/1.1, HTTP/2, and WebSocket capture
 - Captures the Mac it runs on automatically: the system HTTP/HTTPS proxy is set
   when capture starts (one admin prompt) and restored when it stops or the app
-  quits. Turn off "This Mac" in the toolbar to capture other devices only.
+  quits. Turn off "This Mac" in the sidebar to capture other devices only.
 - HTTPS decryption via a per-install root CA generated on your machine
 - Traffic grouped by client app and by domain, with live filtering and search.
   On the Mac itself, apps are identified by their actual process (Safari,
@@ -86,7 +86,7 @@ open Weaver.xcodeproj   # run the Weaver-iOS scheme on a device
 
 On the device, open Weaver once so it can create its certificate, install and
 trust the certificate (Settings ▸ Certificates in the app walks you through
-it), then tap Start on the Traffic tab and allow the VPN configuration.
+it), then tap the capture button and allow the VPN configuration.
 
 ## How it works
 
