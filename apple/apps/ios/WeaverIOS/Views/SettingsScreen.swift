@@ -18,7 +18,7 @@ struct SettingsScreen: View {
                 VStack(spacing: 26) {
                     ReadinessBanner(trust: store.trustStatus, vpnConnected: tunnel.status == .connected)
 
-                    Panel("Capture", footer: "Captures this device's traffic through an on-device VPN. Nothing leaves the device; the VPN only routes traffic through Weaver so it can be inspected. Blocking HTTP/3 keeps apps on TCP, because QUIC can't be decrypted.") {
+                    Panel("Capture", footer: "Captures this device's traffic through an on-device VPN. Nothing leaves the device; the VPN only routes traffic through Weaver so it can be inspected. Blocking HTTP/3 keeps apps on TCP, because QUIC can't be decrypted. Apple's own services, like Spotlight, iTunes and iCloud, mostly can't be decrypted either, so they skip Weaver.") {
                         Toggle(isOn: vpnOn) {
                             PanelRow("Capture", icon: "network.badge.shield.half.filled", subtitle: tunnel.statusText)
                         }
@@ -27,6 +27,8 @@ struct SettingsScreen: View {
                         Toggle(isOn: $store.isRecording) { PanelRow("Recording", icon: "record.circle") }
                             .panelPadding()
                         Toggle(isOn: $store.blockHTTP3) { PanelRow("Block HTTP/3", icon: "bolt.slash") }
+                            .panelPadding()
+                        Toggle(isOn: $store.skipAppleServices) { PanelRow("Skip Apple Services", icon: "apple.logo") }
                             .panelPadding()
                         if let error = tunnel.lastError {
                             Text(error).font(.caption).foregroundStyle(.danger).panelPadding()

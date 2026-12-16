@@ -49,6 +49,15 @@ final class IOSCaptureStore: ObservableObject {
         }
     }
 
+    /// Leave Apple's own services out of the capture.
+    @Published var skipAppleServices: Bool {
+        didSet {
+            hostFilter.skipsAppleServices = skipAppleServices
+            sharedSettings?.skipAppleServices = skipAppleServices
+            publishSettings()
+        }
+    }
+
     // Hosts to tunnel without decryption (pinned/noisy). Shared with the
     // in-app proxy here and with the tunnel extension via the App Group.
     let hostFilter = HostFilter()
@@ -62,6 +71,8 @@ final class IOSCaptureStore: ObservableObject {
         let settings = sharedSettings
         isRecording = settings?.isRecording ?? true
         blockHTTP3 = settings?.blockHTTP3 ?? HTTP3Policy.blockHTTP3.value
+        skipAppleServices = settings?.skipAppleServices ?? true
+        hostFilter.skipsAppleServices = skipAppleServices
         if let settings {
             settings.apply(to: hostFilter)
         }

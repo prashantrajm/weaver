@@ -19,8 +19,8 @@ Intel. The iOS app is coming soon.
 - Captures the Mac it runs on automatically: the system HTTP/HTTPS proxy is set
   when capture starts (one admin prompt) and restored when it stops or the app
   quits. Turn off "This Mac" in the sidebar to capture other devices only.
-- Skips Apple's own services (Spotlight, iTunes, iCloud…), which can't be decrypted
-  and only add noise. Turn "Skip Apple services" off to see them
+- Skips Apple's own services (Spotlight, iTunes, iCloud…), which mostly can't be
+  decrypted and only add noise. Turn "Skip Apple services" off to see them
 - HTTPS decryption via a per-install root CA generated on your machine
 - Traffic grouped by client app and by domain, with live filtering and search.
   On the Mac itself, apps are identified by their actual process (Safari,
