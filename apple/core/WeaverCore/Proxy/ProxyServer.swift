@@ -45,30 +45,51 @@ public final class ProxyServer: @unchecked Sendable {
     private let group: EventLoopGroup
     private var channel: Channel?
     private let httpClient: HTTPClient
+    private let clients: ClientConnections?
+    private let readSize: Int?
 
     public private(set) var state: ProxyState = .stopped
 
     /// - Parameters:
-    ///   - threads: event-loop thread count. Defaults to the core count; pass a
-    ///     small number (e.g. 2) inside the memory-capped iOS packet-tunnel
-    ///     extension to keep the footprint down.
+    ///   - limits: what the proxy may hold on to; pass `.tunnelExtension`
+    ///     inside the memory-capped iOS packet-tunnel extension.
     ///   - clientResolver: attributes loopback connections to the local process
     ///     that opened them (macOS: `LocalProcessResolver`). Nil disables it.
+    ///   - upstreamTLS: how to check servers; nil uses the system's trust.
     public init(host: String = "127.0.0.1", port: Int = 9090, ca: CertificateAuthority,
                 events: ProxyEventHandler?, filter: HostFilter = HostFilter(),
-                threads: Int = System.coreCount, clientResolver: ClientResolver? = nil) {
+                limits: ProxyLimits = .standard, clientResolver: ClientResolver? = nil,
+                upstreamTLS: TLSConfiguration? = nil) {
         self.host = host
         self.port = port
         self.ca = ca
         self.events = events
         self.filter = filter
         self.clientResolver = clientResolver
-        self.group = MultiThreadedEventLoopGroup(numberOfThreads: max(1, threads))
+        self.group = MultiThreadedEventLoopGroup(numberOfThreads: max(1, limits.threads))
+        self.readSize = limits.readSize
+        self.clients = limits.clients.map(ClientConnections.init(limits:))
 
-        var clientConfig = HTTPClient.Configuration()
+        var clientConfig = HTTPClient.Configuration(tlsConfiguration: upstreamTLS)
         clientConfig.redirectConfiguration = .disallow   // capture redirects as their own flows
         clientConfig.decompression = .disabled           // show bytes as the server sent them
+        clientConfig.connectionPool.idleTimeout = .seconds(Int64(limits.upstreamIdleSeconds))
+        if !limits.upstreamHTTP2 {
+            clientConfig.httpVersion = .http1Only
+            // Requests that shared one HTTP/2 connection now need their own.
+            clientConfig.connectionPool.concurrentHTTP1ConnectionsPerHostSoftLimit = 16
+        }
+        if let readSize = limits.readSize {
+            clientConfig.http1_1ConnectionDebugInitializer = { Self.limitReads(of: $0, to: readSize) }
+            clientConfig.http2ConnectionDebugInitializer = { Self.limitReads(of: $0, to: readSize) }
+        }
         self.httpClient = HTTPClient(eventLoopGroupProvider: .shared(group), configuration: clientConfig)
+    }
+
+    private static func limitReads(of channel: Channel, to size: Int) -> EventLoopFuture<Void> {
+        channel.setOption(.recvAllocator, value: FixedSizeRecvByteBufferAllocator(capacity: size)).flatMap {
+            channel.setOption(.maxMessagesPerRead, value: 1)
+        }
     }
 
     public func start() throws {
@@ -76,15 +97,17 @@ public final class ProxyServer: @unchecked Sendable {
             .serverChannelOption(ChannelOptions.backlog, value: 256)
             .serverChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
             .childChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
-            .childChannelInitializer { [ca, httpClient, filter] channel in
+            .childChannelInitializer { [ca, httpClient, filter, clients, readSize] channel in
                 let events = self.eventHandler(for: channel)
                 // A byte-level sniffer parses the initial request head precisely,
                 // so a pipelined TLS ClientHello after CONNECT is handed to the
                 // TLS handler untouched (see ConnectSniffer).
                 let sniffer = ConnectSniffer(ca: ca, events: events, httpClient: httpClient, filter: filter)
                 do {
+                    try clients?.add(channel)
                     try channel.pipeline.syncOperations.addHandler(sniffer, name: ConnectSniffer.name)
-                    return channel.eventLoop.makeSucceededVoidFuture()
+                    return readSize.map { Self.limitReads(of: channel, to: $0) }
+                        ?? channel.eventLoop.makeSucceededVoidFuture()
                 } catch {
                     return channel.eventLoop.makeFailedFuture(error)
                 }
@@ -93,6 +116,7 @@ public final class ProxyServer: @unchecked Sendable {
         do {
             let channel = try bootstrap.bind(host: host, port: port).wait()
             self.channel = channel
+            clients?.startClosingIdle(on: group.next())
             self.state = .running(host: host, port: port)
             events?.proxyDidLog("Listening on \(host):\(port)")
         } catch {
@@ -125,7 +149,19 @@ public final class ProxyServer: @unchecked Sendable {
         return ip.hasPrefix("127.") || ip == "::1" || ip.hasPrefix("::ffff:127.")
     }
 
+    /// Give memory back when the process is close to its limit: close
+    /// connections idle for `seconds`, which are cheap for apps to reopen,
+    /// and optionally drop caches.
+    public func freeMemory(closingIdleAfter seconds: Double, clearingCaches: Bool = false) {
+        clients?.closeIdle(after: seconds)
+        if clearingCaches { ca.clearCaches() }
+    }
+
+    /// Open client connections; 0 when `ProxyLimits.clients` is nil.
+    public var clientCount: Int { clients?.count ?? 0 }
+
     public func stop() {
+        clients?.stop()
         try? channel?.close().wait()
         channel = nil
         state = .stopped

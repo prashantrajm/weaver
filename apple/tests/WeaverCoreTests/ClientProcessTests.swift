@@ -127,7 +127,7 @@ final class ProcessAttributionIntegrationTests: XCTestCase {
         let collector = Collector()
         let port = Int.random(in: 20000..<40000)
         let server = ProxyServer(host: "127.0.0.1", port: port, ca: try CertificateAuthority.generate(),
-                                 events: collector, threads: 1, clientResolver: LocalProcessResolver())
+                                 events: collector, clientResolver: LocalProcessResolver())
         try server.start()
         defer { server.shutdown() }
 

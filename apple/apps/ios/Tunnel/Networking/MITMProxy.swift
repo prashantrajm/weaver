@@ -44,7 +44,7 @@ final class MITMProxy: @unchecked Sendable {
         let handler = FlowHandler(store: flowStore)
         self.handler = handler
         let server = ProxyServer(host: "127.0.0.1", port: Int(port), ca: ca,
-                                 events: handler, filter: filter, threads: 2)
+                                 events: handler, filter: filter, limits: .tunnelExtension)
         do {
             try server.start()
             self.server = server

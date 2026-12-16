@@ -2,6 +2,7 @@ import Foundation
 import Crypto
 import X509
 import SwiftASN1
+import NIOSSL
 
 /// Per-install root Certificate Authority plus on-the-fly leaf minting.
 ///
@@ -17,8 +18,9 @@ public final class CertificateAuthority: @unchecked Sendable {
 
     /// Cache of minted leaf certs keyed by host so repeat connections to the
     /// same host reuse one identity instead of re-signing every handshake.
-    private let leafCacheLock = NSLock()
-    private var leafCache: [String: MintedLeaf] = [:]
+    private let leafCache = RecentCache<String, MintedLeaf>(capacity: 256)
+    /// TLS contexts presenting those leaves, shared by a host's connections.
+    let serverContexts = RecentCache<String, NIOSSLContext>(capacity: 64)
 
     public struct MintedLeaf: Sendable {
         public let certificate: Certificate
@@ -75,12 +77,7 @@ public final class CertificateAuthority: @unchecked Sendable {
 
     /// Mint (or return cached) a leaf certificate for `host`, signed by this CA.
     public func leaf(forHost host: String) throws -> MintedLeaf {
-        leafCacheLock.lock()
-        if let cached = leafCache[host] {
-            leafCacheLock.unlock()
-            return cached
-        }
-        leafCacheLock.unlock()
+        if let cached = leafCache[host] { return cached }
 
         let leafKey = P256.Signing.PrivateKey()
         let leafCertKey = Certificate.PrivateKey(leafKey)
@@ -120,10 +117,15 @@ public final class CertificateAuthority: @unchecked Sendable {
         )
 
         let minted = MintedLeaf(certificate: cert, privateKey: leafCertKey, p256Key: leafKey)
-        leafCacheLock.lock()
         leafCache[host] = minted
-        leafCacheLock.unlock()
         return minted
+    }
+
+    /// Forget minted leaves and their TLS contexts to free memory. Open
+    /// connections keep theirs.
+    func clearCaches() {
+        leafCache.removeAll()
+        serverContexts.removeAll()
     }
 
     private func subjectAlternativeName(for host: String) throws -> SubjectAlternativeNames {

@@ -79,6 +79,7 @@ final class ConnectSniffer: ChannelInboundHandler, RemovableChannelHandler {
             let seed: ByteBuffer? = leftover.isEmpty ? nil : context.channel.allocator.buffer(bytes: leftover)
             let channel = context.channel
             let events = self.events
+            ClientConnections.connection(for: channel)?.become(.undecrypted)
             context.pipeline.removeHandler(name: Self.name).whenComplete { _ in
                 BlindTunnel.start(clientChannel: channel, host: host, port: port,
                                   events: events, initialClientBytes: seed)
@@ -87,8 +88,7 @@ final class ConnectSniffer: ChannelInboundHandler, RemovableChannelHandler {
         }
 
         do {
-            let leaf = try ca.leaf(forHost: host)
-            let sslContext = try TLSIdentity.serverContext(for: leaf, caCertificate: ca.certificate)
+            let sslContext = try TLSIdentity.serverContext(forHost: host, ca: ca)
             let sync = context.pipeline.syncOperations
             try sync.addHandler(NIOSSLServerHandler(context: sslContext), name: "tls")
             try sync.addHandler(TLSHandshakeMonitor(host: host, port: port, events: events), name: "tls-monitor")

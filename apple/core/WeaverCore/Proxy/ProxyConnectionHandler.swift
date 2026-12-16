@@ -142,10 +142,13 @@ final class ProxyConnectionHandler: ChannelInboundHandler, RemovableChannelHandl
         let channel = context.channel
         let httpClient = self.httpClient
         let events = self.events
+        let connection = ClientConnections.connection(for: channel)
+        connection?.requestStarted()
 
         channel.eventLoop.makeFutureWithTask {
             try await Self.performUpstream(httpClient: httpClient, request: clientRequest)
         }.whenComplete { result in
+            connection?.requestEnded()
             switch result {
             case .success(let captured):
                 flow.statusCode = Int(captured.status.code)

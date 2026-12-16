@@ -59,13 +59,17 @@ enum WebSocketInterception {
         upstreamPeer.channel = clientChannel
         let clientPeer = ChannelBox()        // client relay writes here → upstream (filled on connect)
 
+        let connection = ClientConnections.connection(for: clientChannel)
+        connection?.become(.webSocket)
+        let maxMessages = connection?.limits.webSocketMessages ?? WebSocketRelayHandler.defaultMaxMessages
+
         let upstreamRelay = WebSocketRelayHandler(
             peer: upstreamPeer, direction: .received, maskOutbound: false,
-            flow: flow, events: events
+            flow: flow, maxMessages: maxMessages, events: events
         )
         let clientRelay = WebSocketRelayHandler(
             peer: clientPeer, direction: .sent, maskOutbound: true,
-            flow: flow, events: events
+            flow: flow, maxMessages: maxMessages, events: events
         )
 
         // When upstream returns 101, switch BOTH pipelines to WebSocket within
@@ -280,8 +284,9 @@ final class WebSocketRelayHandler: ChannelInboundHandler {
     private weak var events: ProxyEventHandler?
 
     init(peer: ChannelBox, direction: WebSocketMessage.Direction, maskOutbound: Bool,
-         flow: Flow, events: ProxyEventHandler?) {
+         flow: Flow, maxMessages: Int = defaultMaxMessages, events: ProxyEventHandler?) {
         self.peer = peer
+        self.maxMessages = maxMessages
         self.direction = direction
         self.maskOutbound = maskOutbound
         self.flow = flow
@@ -322,7 +327,8 @@ final class WebSocketRelayHandler: ChannelInboundHandler {
 
     /// Most messages kept per connection; older ones are dropped (and
     /// counted) so a long-lived socket can't grow without bound.
-    static let maxMessages = 5_000
+    static let defaultMaxMessages = 5_000
+    private let maxMessages: Int
 
     /// A message split across frames: its kind and the payload so far.
     private var fragment: (kind: WebSocketMessage.Kind, payload: Data, size: Int)?
@@ -367,8 +373,8 @@ final class WebSocketRelayHandler: ChannelInboundHandler {
         flow.webSocketMessages.append(
             WebSocketMessage(direction: direction, kind: kind, payload: payload, size: size)
         )
-        if flow.webSocketMessages.count > Self.maxMessages {
-            let excess = flow.webSocketMessages.count - Self.maxMessages
+        if flow.webSocketMessages.count > maxMessages {
+            let excess = flow.webSocketMessages.count - maxMessages
             flow.webSocketMessages.removeFirst(excess)
             flow.webSocketMessagesDropped += excess
         }

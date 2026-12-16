@@ -23,7 +23,11 @@ enum ServerPipeline {
             h2ChannelConfigurator: { h2Channel in
                 let grpcUpstream = GRPCUpstream(clientConnection: h2Channel, host: host, port: port)
                 return h2Channel.configureHTTP2Pipeline(mode: .server) { streamChannel in
-                    streamChannel.pipeline.addHandler(
+                    if let connection = ClientConnections.connection(for: h2Channel) {
+                        connection.requestStarted()
+                        streamChannel.closeFuture.whenComplete { _ in connection.requestEnded() }
+                    }
+                    return streamChannel.pipeline.addHandler(
                         GRPCClientStreamHandler(upstream: grpcUpstream, host: host, port: port, events: events)
                     ).flatMap {
                         streamChannel.pipeline.addHandler(HTTP2FramePayloadToHTTP1ServerCodec())
