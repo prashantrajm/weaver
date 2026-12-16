@@ -63,8 +63,8 @@ struct TrafficScreen: View {
             }
             .onAppear { captures.startPolling() }
             .onDisappear { captures.stopPolling() }
-            .onChange(of: captures.flowRecords, initial: true) { _, records in
-                store.setTunnelFlows(records)
+            .onChange(of: captures.flowsVersion, initial: true) {
+                store.setTunnelFlows(captures.flows)
             }
         }
     }
