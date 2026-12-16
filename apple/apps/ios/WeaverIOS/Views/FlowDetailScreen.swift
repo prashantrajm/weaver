@@ -51,8 +51,9 @@ struct FlowDetailScreen: View {
                         OverviewHeader(flow: flow,
                                        original: flow.replayOf.flatMap { id in store.flows.first { $0.id == id } },
                                        showFlow: show,
-                                       resend: IOSCaptureStore.canReplay(flow) ? { resend(flow) } : nil,
-                                       edit: IOSCaptureStore.canReplay(flow) ? { editing = flow } : nil)
+                                       resend: flow.canResend ? { resend(flow) } : nil,
+                                       edit: flow.canResend ? { editing = flow } : nil,
+                                       stop: store.sender.isSending(flow) ? { store.sender.stop(flow) } : nil)
 
                         let note = marks[flow.id].note
                         if !note.isEmpty {
@@ -118,7 +119,7 @@ struct FlowDetailScreen: View {
                         Section {
                             FlowMarkMenuItems(flowID: flow.id) { editingNote = flow }
                         }
-                        if IOSCaptureStore.canReplay(flow) {
+                        if flow.canResend {
                             Section {
                                 ReplayMenuItems(resend: { resend(flow) }, edit: { editing = flow })
                             }
@@ -177,6 +178,8 @@ private struct OverviewHeader: View {
     /// Nil when the flow can't be replayed (bypassed, pinned, WebSocket).
     let resend: (() -> Void)?
     let edit: (() -> Void)?
+    /// Set while Weaver is sending this request.
+    let stop: (() -> Void)?
     @State private var urlExpanded = false
 
     var body: some View {
@@ -239,12 +242,22 @@ private struct OverviewHeader: View {
                     .lineLimit(1)
             }
 
+            if let error = flow.error, !flow.bypassed, !flow.tlsInterceptionFailed {
+                Label(error, systemImage: "exclamationmark.circle")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+            }
+
             if flow.isReplay {
                 ReplayBanner(original: original, showFlow: showFlow)
             }
 
             if let resend, let edit {
                 HStack(spacing: 8) {
+                    if let stop {
+                        Button("Stop", systemImage: "stop.fill", role: .destructive, action: stop)
+                    }
                     Button("Resend", systemImage: "arrow.clockwise", action: resend)
                     Button("Edit and Resend", systemImage: "square.and.pencil", action: edit)
                     Spacer(minLength: 0)

@@ -43,7 +43,7 @@ struct DomainRequestsScreen: View {
                     Section {
                         FlowMarkMenuItems(flowID: flow.id) { editingNote = flow }
                     }
-                    if IOSCaptureStore.canReplay(flow) {
+                    if flow.canResend {
                         Section {
                             ReplayMenuItems(resend: {
                                 if store.resend(flow) != nil { resendCount += 1 }
