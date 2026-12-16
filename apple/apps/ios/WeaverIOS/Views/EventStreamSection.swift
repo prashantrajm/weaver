@@ -6,6 +6,8 @@ import InspectorKit
 /// A response's Server-Sent Events as they arrive. Tap one to open its data.
 struct EventStreamSection: View {
     let flow: Flow
+    /// `flow` changes in place, which SwiftUI can't see.
+    let key: EventStreamModel.Key
 
     @StateObject private var model = EventStreamModel()
     @State private var query = ""
@@ -52,7 +54,7 @@ struct EventStreamSection: View {
                 }
             }
         }
-        .task(id: EventStreamModel.key(for: flow)) { await model.update(flow) }
+        .task(id: key) { await model.update(flow) }
     }
 }
 

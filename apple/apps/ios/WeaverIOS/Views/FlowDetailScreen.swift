@@ -357,6 +357,8 @@ private struct SideTabBar: View {
 
 /// The sections for one side of the exchange.
 private struct MessageSections: View {
+    /// Redraws this view when `flow` changes in place, which SwiftUI can't see.
+    @EnvironmentObject private var store: IOSCaptureStore
     let flow: Flow
     let isResponse: Bool
 
@@ -388,7 +390,7 @@ private struct MessageSections: View {
                 GraphQLErrorsSection(data: flow.displayResponseBody)
             }
             if isResponse, flow.isEventStream {
-                EventStreamSection(flow: flow)
+                EventStreamSection(flow: flow, key: EventStreamModel.key(for: flow))
             }
             if isResponse, let status = flow.grpcStatus {
                 GRPCStatusSection(status: status)
