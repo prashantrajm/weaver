@@ -27,6 +27,7 @@ final class SharedCaptureStore: @unchecked Sendable {
     private let url: URL
     private let queue = DispatchQueue(label: "com.weaver.capture.store")
     private var records: [TunnelCaptureRecord] = []
+    private var flushScheduled = false
     /// While off, new connections are not recorded; ones already listed keep
     /// updating so their byte counts and closed state stay accurate.
     private let isRecording: LockedFlag
@@ -48,6 +49,17 @@ final class SharedCaptureStore: @unchecked Sendable {
                     self.records.removeFirst(self.records.count - Self.cap)
                 }
             }
+            self.scheduleFlush()
+        }
+    }
+
+    /// Runs on `queue`. Connections change with every packet and each write
+    /// encodes the whole list, so write at most once a second.
+    private func scheduleFlush() {
+        guard !flushScheduled else { return }
+        flushScheduled = true
+        queue.asyncAfter(deadline: .now() + 1) {
+            self.flushScheduled = false
             self.flush()
         }
     }
