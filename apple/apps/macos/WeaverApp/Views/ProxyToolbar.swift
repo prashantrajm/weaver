@@ -1,164 +1,132 @@
 import SwiftUI
 import WeaverCore
+import InspectorKit
+import UniformTypeIdentifiers
 
-/// Top toolbar: record/clear on the left, a status pill in the center, and CA
-/// trust + export controls on the right.
+/// Top of the main panel: what is listed and how much of it, search, and the
+/// actions on the list.
 struct ProxyToolbar: View {
     @EnvironmentObject var controller: CaptureController
+    @ObservedObject var model: InspectorViewModel
+    let visibleCount: Int
+    let totalCount: Int
+
     @State private var showBypass = false
+    @State private var isExporting = false
+    @FocusState private var isSearchFocused: Bool
+
+    private var showsSaved: Bool { model.sidebarSelection == .saved }
 
     var body: some View {
-        HStack(spacing: 12) {
-            Button(action: controller.toggleRun) {
-                Label(controller.isRunning ? "Stop" : "Start",
-                      systemImage: controller.isRunning ? "stop.fill" : "play.fill")
+        HStack(spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(.ink)
+                    .lineLimit(1).truncationMode(.middle)
+                Text(visibleCount == totalCount ? "\(totalCount)" : "\(visibleCount) of \(totalCount)")
+                    .font(.system(size: 11.5).monospacedDigit()).foregroundStyle(.inkFaint)
+                    .fixedSize()
             }
-            .help(controller.isRunning ? "Stop the proxy" : "Start the proxy")
-
-            Button(action: { controller.isRecording.toggle() }) {
-                Label(controller.isRecording ? "Recording" : "Paused",
-                      systemImage: controller.isRecording ? "record.circle" : "pause.circle")
+            Spacer(minLength: 16)
+            search.frame(minWidth: 180, idealWidth: 320, maxWidth: 360)
+            Spacer().frame(width: 6)
+            Button(controller.isRecording ? "Pause Recording" : "Resume Recording",
+                   systemImage: controller.isRecording ? "pause.circle" : "record.circle") {
+                controller.isRecording.toggle()
             }
+            .buttonStyle(.icon(isOn: !controller.isRecording))
             .disabled(!controller.isRunning)
-
-            Button(action: controller.clear) {
-                Label("Clear", systemImage: "trash")
-            }
-            .disabled(controller.session != nil)
-
-            Button(action: controller.compose) {
-                Label("New Request", systemImage: "square.and.pencil")
-            }
-            .help("Write a request and send it")
-
-            thisMacToggle
-
-            Spacer()
-
-            statusPill
-
-            Spacer()
-
-            trustControl
-
-            Button {
-                showBypass = true
-            } label: {
-                Label("Bypass\(controller.bypassList.isEmpty ? "" : " (\(controller.bypassList.count))")",
-                      systemImage: "lock.open")
-            }
-            .help("Manage hosts tunnelled without decryption")
-            .popover(isPresented: $showBypass, arrowEdge: .bottom) {
-                BypassEditorView().environmentObject(controller)
-            }
-
+            .help(controller.isRecording ? "Pause recording" : "Resume recording")
+            Button("Bypass List", systemImage: "arrow.triangle.branch") { showBypass = true }
+                .buttonStyle(.icon)
+                .help("Manage hosts tunnelled without decryption (\(controller.bypassList.count))")
+                .popover(isPresented: $showBypass, arrowEdge: .bottom) {
+                    BypassEditorView().environmentObject(controller)
+                }
+            Button("Clear", systemImage: "trash", action: controller.clear)
+                .buttonStyle(.icon)
+                .disabled(controller.session != nil)
+                .help("Clear all traffic")
             Menu {
+                Button("Export HAR…") { isExporting = true }.disabled(controller.flows.isEmpty)
+                Divider()
                 Toggle("Block HTTP/3 (force TCP for capture)", isOn: $controller.blockHTTP3)
                 Divider()
                 Button("Reveal CA Certificate in Finder", action: controller.revealCACertificate)
                 Button("Re-check Trust State", action: controller.refreshTrustState)
             } label: {
-                Image(systemName: "ellipsis.circle")
+                Image(systemName: "ellipsis")
             }
-            .menuStyle(.borderlessButton)
-            .frame(width: 40)
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .buttonStyle(.icon)
+            .fixedSize()
+            .accessibilityLabel("More")
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.leading, 16).padding(.trailing, 10)
+        .frame(height: 46)
+        .fileExporter(
+            isPresented: $isExporting,
+            document: HARDocument(flows: isExporting ? controller.flows : [], marks: controller.marks.marks),
+            contentType: .json,
+            defaultFilename: "weaver-session"
+        ) { _ in }
+        .background {
+            Button("Find") { isSearchFocused = true }.keyboardShortcut("f").opacity(0).accessibilityHidden(true)
+        }
     }
 
-    private var statusPill: some View {
+    private var title: String {
+        switch model.sidebarSelection {
+        case .allTraffic: return "All Traffic"
+        case .marked: return "Marked"
+        case .saved: return "Saved"
+        case .app(let name), .domain(let name): return name
+        }
+    }
+
+    private var search: some View {
         HStack(spacing: 6) {
-            Circle()
-                .fill(controller.isRunning ? Color.green : Color.secondary)
-                .frame(width: 8, height: 8)
-            Text(controller.isRunning
-                 ? "Proxy \(controller.deviceProxyHost):\(controller.listenPort)\(macSuffix)"
-                 : controller.statusMessage)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.secondary)
-            if controller.isRunning {
-                Button {
-                    copyProxyAddress()
+            Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .medium)).foregroundStyle(.inkFaint)
+            TextField("", text: $model.searchText, prompt: Text(searchPrompt).foregroundStyle(.inkFaint))
+                .font(.system(size: 12))
+                .focused($isSearchFocused)
+                .onExitCommand { model.searchText = "" }
+                .accessibilityLabel("Search")
+            if model.search.isSearching {
+                ProgressView().controlSize(.mini).accessibilityLabel("Searching")
+            }
+            if !model.searchText.isEmpty {
+                Button("Clear Search", systemImage: "xmark.circle.fill") { model.searchText = "" }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.inkFaint)
+            }
+            if !showsSaved {
+                Menu {
+                    Picker("Search in", selection: $model.searchScope) {
+                        ForEach(FlowSearchScope.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.inline)
                 } label: {
-                    Image(systemName: "doc.on.doc").font(.system(size: 10))
+                    Text(model.searchScope.rawValue).font(.system(size: 11, weight: .medium)).foregroundStyle(.inkMuted)
                 }
+                .menuStyle(.button)
                 .buttonStyle(.plain)
-                .help("Copy the proxy address to set on your device's Wi-Fi")
+                .fixedSize()
+                .help("Where to search")
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 5)
-        .background(Capsule().fill(Color.secondary.opacity(0.12)))
+        .fieldSurface()
     }
 
-    /// Short state of the Mac's own system proxy, appended to the status pill.
-    private var macSuffix: String {
-        switch controller.systemProxyState {
-        case .off: return ""
-        case .configuring: return " · configuring this Mac…"
-        case .on(let services): return " · this Mac (\(services.joined(separator: ", ")))"
-        case .failed: return " · this Mac: failed"
-        }
-    }
-
-    /// Route this Mac's traffic through Weaver automatically. Uses the
-    /// System Settings › Network mechanism (one admin prompt per launch) and
-    /// restores the previous settings when the proxy stops or the app quits.
-    private var thisMacToggle: some View {
-        Toggle(isOn: $controller.captureThisMac) {
-            Label("This Mac", systemImage: "desktopcomputer")
-        }
-        .toggleStyle(.button)
-        .tint(macTint)
-        .help(macHelp)
-    }
-
-    private var macTint: Color {
-        switch controller.systemProxyState {
-        case .on: return .green
-        case .failed: return .orange
-        case .off, .configuring: return .accentColor
-        }
-    }
-
-    private var macHelp: String {
-        switch controller.systemProxyState {
-        case .on(let services):
-            return "This Mac's HTTP/HTTPS is routed through Weaver (\(services.joined(separator: ", "))). Turn off to restore the previous network settings."
-        case .configuring:
-            return "Setting this Mac's system proxy…"
-        case .failed(let why):
-            return "Couldn't route this Mac through Weaver: \(why). Click to retry."
-        case .off:
-            return "Capture this Mac's own traffic: sets the system HTTP/HTTPS proxy automatically while the proxy runs (asks for admin once), and restores it on stop or quit."
-        }
-    }
-
-    private func copyProxyAddress() {
-        let text = "\(controller.deviceProxyHost):\(controller.listenPort)"
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
-    }
-
-    @ViewBuilder
-    private var trustControl: some View {
-        switch controller.trustState {
-        case .trusted:
-            Label("CA Trusted", systemImage: "checkmark.seal.fill")
-                .foregroundStyle(.green)
-                .font(.system(size: 12, weight: .medium))
-        case .installedNotTrusted:
-            Button(action: controller.installAndTrustCA) {
-                Label("Trust CA (Mac)", systemImage: "exclamationmark.triangle.fill")
-            }
-            .tint(.orange)
-            .help("Trusts the CA in the Mac System keychain — only needed to capture Mac apps. For iPhone/Android capture, install the CA on the device instead.")
-        case .notInstalled:
-            Button(action: controller.installAndTrustCA) {
-                Label("Install CA (Mac)", systemImage: "lock.shield")
-            }
-            .help("Installs the CA in the Mac System keychain — only needed to capture Mac apps. For device capture, install the CA on the device instead.")
+    private var searchPrompt: String {
+        if showsSaved { return "Search saved requests" }
+        switch model.searchScope {
+        case .url: return "Search URL, method, status"
+        case .headers: return "Search headers"
+        case .body: return "Search bodies"
+        case .all: return "Search everything"
         }
     }
 }

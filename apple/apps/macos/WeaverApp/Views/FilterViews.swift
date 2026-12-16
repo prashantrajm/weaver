@@ -13,9 +13,9 @@ struct FilterButton: View {
             isPresented = true
         } label: {
             Label(filter.isActive ? "Filters (\(filter.activeCount))" : "Filters",
-                  systemImage: "line.3.horizontal.decrease.circle\(filter.isActive ? ".fill" : "")")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(filter.isActive ? Color.accentColor : Color.primary)
+                  systemImage: "line.3.horizontal.decrease")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(filter.isActive ? Color.brand : .inkMuted)
         }
         .buttonStyle(.plain)
         .fixedSize()
@@ -56,41 +56,51 @@ private struct FilterEditor: View {
             HStack {
                 Spacer()
                 Button("Reset") { filter = FlowFilter() }
+                    .buttonStyle(.pill)
                     .disabled(filter == FlowFilter())
             }
         }
         .padding(16)
+        .background(Color.floating.padding(-80))
         .frame(width: 360)
     }
 
     private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.inkMuted)
             content()
         }
     }
 
     private func choice<Value: Hashable>(_ title: String, _ value: Value, in selection: Binding<Set<Value>>) -> some View {
-        Toggle(isOn: Binding(get: { selection.wrappedValue.contains(value) }, set: { isOn in
-            if isOn { selection.wrappedValue.insert(value) } else { selection.wrappedValue.remove(value) }
-        })) {
-            Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1).frame(maxWidth: .infinity)
+        let isOn = selection.wrappedValue.contains(value)
+        return Button {
+            if isOn { selection.wrappedValue.remove(value) } else { selection.wrappedValue.insert(value) }
+        } label: {
+            Text(title)
+                .font(.system(size: 11, weight: .medium)).lineLimit(1)
+                .foregroundStyle(isOn ? Color.ink : .inkMuted)
+                .frame(maxWidth: .infinity, minHeight: 24)
+                .background(isOn ? Color.raisedStrong : .raised.opacity(0.6), in: .capsule)
+                .overlay { Capsule().strokeBorder(.ink.opacity(isOn ? 0.25 : 0.05)) }
+                .contentShape(.capsule)
         }
-        .toggleStyle(.button)
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     private func range(_ min: Binding<NumericBound>, _ max: Binding<NumericBound>) -> some View {
         HStack(spacing: 8) {
             field("Minimum", text: min.text, isInvalid: min.wrappedValue.isInvalid)
-            Text("to").foregroundStyle(.secondary)
+            Text("to").foregroundStyle(.inkMuted)
             field("Maximum", text: max.text, isInvalid: max.wrappedValue.isInvalid)
         }
     }
 
     private func field(_ prompt: String, text: Binding<String>, isInvalid: Bool = false) -> some View {
         TextField(prompt, text: text)
-            .textFieldStyle(.roundedBorder)
-            .foregroundStyle(isInvalid ? Color.red : Color.primary)
+            .fieldSurface()
+            .foregroundStyle(isInvalid ? Color.danger : Color.ink)
             .help(isInvalid ? "Not recognized, so it isn't applied" : "")
     }
 }
@@ -105,7 +115,7 @@ struct NoMatchesView: View {
         } description: {
             Text("No captured request matches the search and filters.")
         } actions: {
-            Button("Clear Search and Filters", action: clear)
+            Button("Clear Search and Filters", action: clear).buttonStyle(.pill)
         }
     }
 }

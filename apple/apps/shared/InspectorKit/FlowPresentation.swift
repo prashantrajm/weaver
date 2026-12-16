@@ -5,12 +5,6 @@ import WeaverCore
 /// method/protocol labels, and formatted sizes. Kept out of the views so the
 /// table and row markup stay thin and declarative. Shared by both Apple apps.
 public enum FlowPresentation {
-    /// Leading status dot: red on error, yellow while in-flight, green when done.
-    public static func statusDotColor(_ flow: Flow) -> Color {
-        if flow.error != nil || GRPCPresentation.failure(flow) != nil { return .danger }
-        return flow.completedAt == nil ? .caution : .success
-    }
-
     /// How a request ended, as a symbol and its color.
     public static func outcome(_ flow: Flow) -> (symbol: String, color: Color, label: String) {
         if flow.bypassed { return ("minus.circle", .inkFaint, "Not decrypted") }

@@ -2,96 +2,265 @@ import SwiftUI
 import WeaverCore
 import InspectorKit
 
-/// Left sidebar: traffic grouped by client app and by domain — the core
-/// app-and-domain mental model (M1.3). Counts update live. Grouping and selection
-/// state live in `InspectorViewModel`; this view renders them.
+/// Left sidebar: traffic grouped by client app and by domain, with capture
+/// controls at the bottom. Counts update live. Grouping and selection state
+/// live in `InspectorViewModel`; this view renders them.
 struct SidebarView: View {
     @EnvironmentObject var controller: CaptureController
     @EnvironmentObject var marks: FlowMarks
     @EnvironmentObject var saved: SavedRequests
     @ObservedObject var model: InspectorViewModel
+    @AppStorage("sidebar.appsCollapsed") private var appsCollapsed = false
+    @AppStorage("sidebar.domainsCollapsed") private var domainsCollapsed = false
 
     var body: some View {
-        let apps = model.appGroups(controller.flows)
-        let domains = model.domainGroups(controller.flows)
-
-        List(selection: Binding(
-            get: { model.sidebarSelection },
-            set: { if let value = $0 { model.sidebarSelection = value } }
-        )) {
-            Label("All Traffic", systemImage: "globe")
-                .tag(SidebarSelection.allTraffic)
-            rowLabel("Marked", count: controller.flows.count { marks.isMarked($0.id) }, icon: "pin")
-                .tag(SidebarSelection.marked)
-            rowLabel("Saved", count: saved.requests.count, icon: "bookmark")
-                .tag(SidebarSelection.saved)
-
-            Section("Apps") {
-                ForEach(apps) { item in
-                    appRow(item)
-                        .tag(SidebarSelection.app(item.name))
-                        .contextMenu {
-                            Button("Clear \(item.name) requests (\(item.count))", role: .destructive) {
-                                controller.clearApp(item.name)
-                                if model.sidebarSelection == .app(item.name) { model.sidebarSelection = .allTraffic }
-                            }
-                            .disabled(controller.session != nil)
-                        }
-                }
+        VStack(spacing: 0) {
+            HStack {
+                Spacer()
+                Button("New Request", systemImage: "square.and.pencil", action: controller.compose)
+                    .buttonStyle(.icon)
+                    .help("Write a request and send it (⌘N)")
             }
+            .frame(height: 28)
+            .padding(.horizontal, 8)
+            .padding(.bottom, 12)
 
-            Section("Domains") {
-                ForEach(domains) { item in
-                    rowLabel(item.name, count: item.count, icon: "network")
-                        .tag(SidebarSelection.domain(item.name))
-                        .contextMenu {
-                            Button("Clear \(item.name) requests (\(item.count))", role: .destructive) {
-                                controller.clearDomain(item.name)
-                                if model.sidebarSelection == .domain(item.name) { model.sidebarSelection = .allTraffic }
-                            }
-                            .disabled(controller.session != nil)
-                            Button("Bypass \(item.name)") { controller.addBypass(item.name) }
-                        }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 1) {
+                    row("All Traffic", icon: "arrow.left.arrow.right", count: controller.flows.count, selection: .allTraffic)
+                    row("Marked", icon: "pin", count: controller.flows.count { marks.isMarked($0.id) }, selection: .marked)
+                    row("Saved", icon: "bookmark", count: saved.requests.count, selection: .saved)
+
+                    let apps = model.appGroups(controller.flows)
+                    if !apps.isEmpty {
+                        heading("Apps", isCollapsed: $appsCollapsed)
+                        if !appsCollapsed { ForEach(apps, content: appRow) }
+                    }
+                    let domains = model.domainGroups(controller.flows)
+                    if !domains.isEmpty {
+                        heading("Domains", isCollapsed: $domainsCollapsed)
+                        if !domainsCollapsed { ForEach(domains, content: domainRow) }
+                    }
                 }
+                .padding(.horizontal, 8)
+                .padding(.bottom, 12)
             }
+            .scrollIndicators(.never)
+
+            CapturePanel().padding(8)
         }
-        .listStyle(.sidebar)
     }
 
-    /// A resolved local app gets its real icon; User-Agent groups (devices,
-    /// unknown processes) keep the generic glyph.
     private func appRow(_ item: FlowGroup) -> some View {
-        HStack {
+        SidebarRow(title: item.name, count: item.count, isSelected: model.sidebarSelection == .app(item.name)) {
+            model.sidebarSelection = .app(item.name)
+        } icon: {
+            // A resolved local app gets its real icon; User-Agent groups don't have one.
             if let path = item.bundlePath {
-                Label {
-                    Text(item.name).lineLimit(1)
-                } icon: {
-                    Image(nsImage: NSWorkspace.shared.icon(forFile: path))
-                        .resizable()
-                        .frame(width: 16, height: 16)
+                Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable().frame(width: 16, height: 16)
+            } else {
+                Image(systemName: "app.dashed")
+            }
+        }
+        .contextMenu {
+            Button("Clear \(item.name) requests (\(item.count))", role: .destructive) {
+                controller.clearApp(item.name)
+                if model.sidebarSelection == .app(item.name) { model.sidebarSelection = .allTraffic }
+            }
+            .disabled(controller.session != nil)
+        }
+    }
+
+    private func domainRow(_ item: FlowGroup) -> some View {
+        SidebarRow(title: item.name, count: item.count, hasFailures: item.failures > 0,
+                   isSelected: model.sidebarSelection == .domain(item.name)) {
+            model.sidebarSelection = .domain(item.name)
+        } icon: {
+            HostAvatar(item.name, size: 18)
+        }
+        .help(item.failures > 0 ? "\(item.name): \(item.failures) failed" : item.name)
+        .contextMenu {
+            Button("Clear \(item.name) requests (\(item.count))", role: .destructive) {
+                controller.clearDomain(item.name)
+                if model.sidebarSelection == .domain(item.name) { model.sidebarSelection = .allTraffic }
+            }
+            .disabled(controller.session != nil)
+            Button("Bypass \(item.name)") { controller.addBypass(item.name) }
+        }
+    }
+
+    private func row(_ title: String, icon: String, count: Int, selection: SidebarSelection) -> some View {
+        SidebarRow(title: title, count: count, isSelected: model.sidebarSelection == selection) {
+            model.sidebarSelection = selection
+        } icon: {
+            Image(systemName: icon)
+        }
+    }
+
+    private func heading(_ title: String, isCollapsed: Binding<Bool>) -> some View {
+        Button {
+            withAnimation(.snappy(duration: 0.18)) { isCollapsed.wrappedValue.toggle() }
+        } label: {
+            HStack(spacing: 5) {
+                Text(title).font(.system(size: 11, weight: .medium))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .bold))
+                    .rotationEffect(.degrees(isCollapsed.wrappedValue ? -90 : 0))
+                Spacer()
+            }
+            .foregroundStyle(.inkFaint)
+            .padding(.horizontal, 8).padding(.top, 16).padding(.bottom, 4)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityValue(isCollapsed.wrappedValue ? "Collapsed" : "Expanded")
+    }
+}
+
+private struct SidebarRow<Icon: View>: View {
+    let title: String
+    let count: Int
+    var hasFailures = false
+    let isSelected: Bool
+    let action: () -> Void
+    @ViewBuilder let icon: () -> Icon
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                icon()
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(isSelected ? Color.ink : .inkMuted)
+                    .frame(width: 18)
+                Text(title)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(isSelected || isHovered ? Color.ink : .inkMuted)
+                    .lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 4)
+                if hasFailures {
+                    Circle().fill(.danger).frame(width: 5, height: 5).accessibilityLabel("Has failures")
+                }
+                if count > 0 {
+                    Text("\(count)").font(.system(size: 11).monospacedDigit()).foregroundStyle(.inkFaint)
+                }
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 28)
+            .background(isSelected ? Color.raisedStrong.opacity(0.8) : isHovered ? .surface : .clear,
+                        in: .rect(cornerRadius: 7))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// The proxy at a glance: its address and throughput, whether this Mac goes
+/// through it, the certificate, and Start / Stop.
+private struct CapturePanel: View {
+    @EnvironmentObject var controller: CaptureController
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 7) {
+                Circle().fill(controller.isRunning ? Color.success : .inkFaint).frame(width: 7, height: 7)
+                Text(controller.isRunning ? "Capturing" : "Capture is off")
+                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(.ink)
+                Spacer()
+                if controller.isRunning {
+                    Text("↓\(FlowPresentation.byteString(controller.bytesIn)) ↑\(FlowPresentation.byteString(controller.bytesOut))")
+                        .font(.system(size: 10).monospacedDigit()).foregroundStyle(.inkFaint)
+                        .lineLimit(1)
+                }
+            }
+            if controller.isRunning {
+                HStack(spacing: 4) {
+                    Text(verbatim: address).font(.system(size: 11, design: .monospaced)).foregroundStyle(.inkMuted)
+                        .lineLimit(1)
+                    CopyButton(text: { address }, help: "Copy the proxy address to set on your device's Wi-Fi")
+                    Spacer()
                 }
             } else {
-                Label(item.name, systemImage: "app.dashed").lineLimit(1)
+                Text(controller.statusMessage).font(.system(size: 11)).foregroundStyle(.inkMuted).lineLimit(2)
             }
-            Spacer()
-            countBadge(item.count)
+            Hairline()
+            Toggle(isOn: $controller.captureThisMac) {
+                HStack(spacing: 6) {
+                    Image(systemName: "desktopcomputer").foregroundStyle(macColor)
+                    Text("This Mac").foregroundStyle(.ink)
+                    Spacer()
+                }
+                .font(.system(size: 11.5, weight: .medium))
+            }
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            .tint(.brandFill)
+            .help(macHelp)
+            certificate
+            Button(action: controller.toggleRun) {
+                Label(controller.isRunning ? "Stop" : "Start Capture",
+                      systemImage: controller.isRunning ? "stop.fill" : "play.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.pill(controller.isRunning ? .stop : .brand))
+            .help(controller.isRunning ? "Stop the proxy" : "Start the proxy")
+        }
+        .padding(12)
+        .background(.surface, in: .rect(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.hairline) }
+    }
+
+    private var address: String { "\(controller.deviceProxyHost):\(controller.listenPort)" }
+
+    @ViewBuilder
+    private var certificate: some View {
+        switch controller.trustState {
+        case .trusted:
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.seal.fill").foregroundStyle(.success)
+                Text("Certificate trusted").foregroundStyle(.ink)
+            }
+            .font(.system(size: 11.5, weight: .medium))
+        case .installedNotTrusted, .notInstalled:
+            Button(action: controller.installAndTrustCA) {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.seal").foregroundStyle(.warning)
+                    Text(controller.trustState == .notInstalled ? "Install Certificate…" : "Trust Certificate…")
+                        .foregroundStyle(.ink)
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(.inkFaint)
+                }
+                .font(.system(size: 11.5, weight: .medium))
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .help("Adds the CA to the Mac's System keychain. Only needed to capture Mac apps. For iPhone or Android capture, install the CA on the device instead.")
         }
     }
 
-    private func rowLabel(_ name: String, count: Int, icon: String) -> some View {
-        HStack {
-            Label(name, systemImage: icon)
-                .lineLimit(1)
-            Spacer()
-            countBadge(count)
+    private var macColor: Color {
+        switch controller.systemProxyState {
+        case .on: return .success
+        case .failed: return .warning
+        case .off, .configuring: return .inkMuted
         }
     }
 
-    private func countBadge(_ count: Int) -> some View {
-        Text("\(count)")
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 6)
-            .background(Capsule().fill(Color.secondary.opacity(0.15)))
+    /// Uses the System Settings › Network mechanism (one admin prompt per
+    /// launch) and restores the previous settings on stop or quit.
+    private var macHelp: String {
+        switch controller.systemProxyState {
+        case .on(let services):
+            return "This Mac's HTTP/HTTPS is routed through Weaver (\(services.joined(separator: ", "))). Turn off to restore the previous network settings."
+        case .configuring:
+            return "Setting this Mac's system proxy…"
+        case .failed(let why):
+            return "Couldn't route this Mac through Weaver: \(why). Turn it off and on to retry."
+        case .off:
+            return "Capture this Mac's own traffic: sets the system HTTP/HTTPS proxy automatically while the proxy runs (asks for admin once), and restores it on stop or quit."
+        }
     }
 }
