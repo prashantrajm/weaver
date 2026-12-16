@@ -18,6 +18,11 @@ struct TunnelCaptureRecord: Codable, Identifiable, Equatable {
     var bytesDown: Int
     var note: String
     var closed: Bool
+
+    /// From an app that ignores the system proxy, or it would be a request.
+    var isPlainHTTP: Bool { proto == "TCP" && port == 80 }
+    /// Listed as a request instead.
+    var isHTTPS: Bool { proto == "TCP" && port == 443 }
 }
 
 /// Navigation value for a tunnel connection. Wraps the UUID in its own type so
@@ -29,6 +34,9 @@ struct TunnelRecordID: Hashable {
 
 @MainActor
 final class TunnelCaptureReader: ObservableObject {
+    /// Setting: list DNS, QUIC and other connections without a readable request.
+    static let showsOtherKey = "showOtherConnections"
+
     /// Connection-level records (all TCP/UDP, incl. non-HTTP).
     @Published private(set) var records: [TunnelCaptureRecord] = []
     /// HTTP(S) flows captured by the tunnel's MITM proxy, oldest first.

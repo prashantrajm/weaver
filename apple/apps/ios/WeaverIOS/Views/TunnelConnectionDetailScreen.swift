@@ -113,6 +113,9 @@ private struct DecryptionNote: View {
         if proto == "UDP" && port == 53 {
             return "A DNS lookup relayed through the tunnel. Full query/answer parsing is a later nicety."
         }
+        if proto == "TCP" && port == 80 {
+            return "The app sent this without using the system proxy, so only the first request line was read. Headers and bodies aren't available."
+        }
         return "Captured at the connection level. Full HTTP request/response inspection arrives with the decryption step."
     }
 }
