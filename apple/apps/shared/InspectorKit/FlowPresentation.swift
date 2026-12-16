@@ -7,26 +7,49 @@ import WeaverCore
 public enum FlowPresentation {
     /// Leading status dot: red on error, yellow while in-flight, green when done.
     public static func statusDotColor(_ flow: Flow) -> Color {
-        if flow.error != nil || GRPCPresentation.failure(flow) != nil { return .red }
-        return flow.completedAt == nil ? .yellow : .green
+        if flow.error != nil || GRPCPresentation.failure(flow) != nil { return .danger }
+        return flow.completedAt == nil ? .caution : .success
+    }
+
+    /// How a request ended, as a symbol and its color.
+    public static func outcome(_ flow: Flow) -> (symbol: String, color: Color, label: String) {
+        if flow.bypassed { return ("minus.circle", .inkFaint, "Not decrypted") }
+        if flow.tlsInterceptionFailed { return ("lock.circle.fill", .warning, "Pinned") }
+        if flow.error != nil || GRPCPresentation.failure(flow) != nil { return ("xmark.circle.fill", .danger, "Failed") }
+        if flow.completedAt == nil { return ("circle.dotted", .caution, "In flight") }
+        switch flow.statusCode ?? 200 {
+        case 300..<400: return ("arrow.right.circle.fill", .info, "Redirect")
+        case 400..<500: return ("exclamationmark.circle.fill", .warning, "Client error")
+        case 500...: return ("xmark.circle.fill", .danger, "Server error")
+        default: return ("checkmark.circle.fill", .success, "Succeeded")
+        }
+    }
+
+    /// What the row shows where the status code goes.
+    public static func statusText(_ flow: Flow) -> (text: String, color: Color) {
+        if flow.bypassed { return ("BYPASS", .inkMuted) }
+        if flow.tlsInterceptionFailed { return ("PINNED", .warning) }
+        if let status = GRPCPresentation.failure(flow) { return (status.name, GRPCPresentation.statusColor(status)) }
+        if let code = flow.statusCode { return ("\(code)", statusCodeColor(code)) }
+        return flow.error == nil ? ("…", .inkMuted) : ("ERR", .danger)
     }
 
     public static func methodColor(_ method: String) -> Color {
         switch method {
-        case "GET": return .blue
-        case "POST": return .green
-        case "PUT", "PATCH": return .orange
-        case "DELETE": return .red
-        default: return .primary
+        case "GET": return .info
+        case "POST": return .success
+        case "PUT", "PATCH": return .warning
+        case "DELETE": return .danger
+        default: return .ink
         }
     }
 
     public static func statusCodeColor(_ code: Int) -> Color {
         switch code {
-        case 200..<300: return .green
-        case 300..<400: return .blue
-        case 400..<500: return .orange
-        default: return .red
+        case 200..<300: return .success
+        case 300..<400: return .info
+        case 400..<500: return .warning
+        default: return .danger
         }
     }
 
@@ -100,10 +123,10 @@ public enum FlowPresentation {
     /// green for snappy, orange for slow, red for very slow.
     public static func durationColor(_ ms: Double) -> Color {
         switch ms {
-        case ..<300: return .green
-        case ..<1000: return .primary
-        case ..<3000: return .orange
-        default: return .red
+        case ..<300: return .success
+        case ..<1000: return .ink
+        case ..<3000: return .warning
+        default: return .danger
         }
     }
 

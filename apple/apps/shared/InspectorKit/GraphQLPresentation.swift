@@ -33,10 +33,10 @@ public enum GraphQLPresentation {
 
     public static func kindColor(_ kind: GraphQLOperation.Kind?) -> Color {
         switch kind {
-        case .query: return .blue
-        case .mutation: return .orange
-        case .subscription: return .purple
-        case nil: return .secondary
+        case .query: return .info
+        case .mutation: return .warning
+        case .subscription: return .violet
+        case nil: return .inkMuted
         }
     }
 

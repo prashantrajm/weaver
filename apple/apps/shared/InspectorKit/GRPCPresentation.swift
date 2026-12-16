@@ -27,7 +27,7 @@ public enum GRPCPresentation {
     }
 
     public static func statusColor(_ status: GRPCStatus) -> Color {
-        status.isOK ? .green : .red
+        status.isOK ? .success : .danger
     }
 
     /// The status to show in place of HTTP's: a failed call is still HTTP 200.

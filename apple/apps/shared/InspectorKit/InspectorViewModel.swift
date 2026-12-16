@@ -83,14 +83,19 @@ public final class InspectorViewModel: ObservableObject {
                        bundlePath: (Flow) -> String? = { _ in nil }) -> [FlowGroup] {
         var counts: [String: Int] = [:]
         var paths: [String: String] = [:]
+        var failures: [String: Int] = [:]
+        var latest: [String: Date] = [:]
         for flow in flows {
             let k = key(flow)
             counts[k, default: 0] += 1
+            if FlowFilter.Status.failed.matches(flow) || (flow.statusCode ?? 0) >= 400 { failures[k, default: 0] += 1 }
+            latest[k] = max(latest[k] ?? .distantPast, flow.startedAt)
             if paths[k] == nil, let path = bundlePath(flow) { paths[k] = path }
         }
         return counts
             .sorted { $0.value > $1.value || ($0.value == $1.value && $0.key < $1.key) }
-            .map { FlowGroup(name: $0.key, count: $0.value, bundlePath: paths[$0.key]) }
+            .map { FlowGroup(name: $0.key, count: $0.value, bundlePath: paths[$0.key],
+                             failures: failures[$0.key] ?? 0, latest: latest[$0.key]) }
     }
 }
 
@@ -100,11 +105,16 @@ public struct FlowGroup: Identifiable, Hashable {
     public let count: Int
     /// `.app` bundle path when the group is a resolved local process (macOS).
     public let bundlePath: String?
+    /// Requests that failed or were answered with a 4xx or 5xx.
+    public let failures: Int
+    public let latest: Date?
     public var id: String { name }
-    public init(name: String, count: Int, bundlePath: String? = nil) {
+    public init(name: String, count: Int, bundlePath: String? = nil, failures: Int = 0, latest: Date? = nil) {
         self.name = name
         self.count = count
         self.bundlePath = bundlePath
+        self.failures = failures
+        self.latest = latest
     }
 }
 

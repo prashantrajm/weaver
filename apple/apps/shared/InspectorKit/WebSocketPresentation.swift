@@ -107,7 +107,7 @@ public enum WebSocketPresentation {
     }
 
     public static func color(_ direction: WebSocketMessage.Direction) -> Color {
-        direction == .sent ? .blue : .green
+        direction == .sent ? .info : .success
     }
 
     /// "subscribe · subscription OnMessage", "next · #1": a short label for
