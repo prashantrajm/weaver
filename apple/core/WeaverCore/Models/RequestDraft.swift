@@ -239,7 +239,7 @@ public struct ValidatedRequest: Equatable, Sendable {
             requestHeaders: headers,
             requestBody: body,
             isTLS: scheme == "https",
-            clientDescription: "Weaver (replay)")
+            clientDescription: sourceFlowID == nil ? "Weaver" : "Weaver (replay)")
         flow.replayOf = sourceFlowID
         flow.isReplay = true
         return flow
