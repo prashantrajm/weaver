@@ -89,6 +89,8 @@ public final class CaptureWriter: @unchecked Sendable {
     private let encoder = CaptureFiles.encoder()
 
     private var current: Segment?
+    /// Outlives `clear()`, so a name is never used twice.
+    private var lastName = 0
     private var older: [(url: URL, requests: Int, bytes: Int)] = []
     private var openRequests: [UUID: Open] = [:]
     /// Recently finished requests, so a late event doesn't save one twice.
@@ -318,8 +320,9 @@ public final class CaptureWriter: @unchecked Sendable {
         dropOldest()
         // Named by time, and always after the newest one even if the clock
         // was set back.
-        let newest = older.last.flatMap { Int($0.url.lastPathComponent) } ?? 0
+        let newest = max(lastName, older.last.flatMap { Int($0.url.lastPathComponent) } ?? 0)
         let name = max(Int(Date().timeIntervalSince1970 * 1000), newest + 1)
+        lastName = name
         let url = root.appendingPathComponent(String(format: "%015ld", name), isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         current = Segment(url: url, requests: 0)
