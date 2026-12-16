@@ -76,6 +76,12 @@ public actor CaptureReader {
                 let earlier = socket.webSocketMessages ?? []
                 segment.sockets[id]?.webSocketMessages = earlier + messages
                 if lines[id] == nil, !touched.contains(id) { touched.append(id) }
+            } else if let id = line.growing {
+                if lines[id] == nil, let flow = segment.flows[id] {
+                    lines[id] = CaptureLine(flow: SharedFlowRecord(from: flow, capped: false))
+                    touched.append(id)
+                }
+                lines[id]?.responseFile = line.responseFile
             }
         }
         for id in touched {
@@ -89,6 +95,7 @@ public actor CaptureReader {
             } else { continue }
             record.requestBody = Self.map(lines[id]?.request, in: bodies)
                 ?? Self.map(lines[id]?.requestFile, at: CaptureFiles.ownFile(.request, of: id, in: segment.url))
+                ?? record.requestBody
             record.responseBody = Self.map(lines[id]?.response, in: bodies)
                 ?? Self.map(lines[id]?.responseFile, at: CaptureFiles.ownFile(.response, of: id, in: segment.url))
             if segment.flows.updateValue(record.toFlow(), forKey: id) == nil { segment.order.append(id) }

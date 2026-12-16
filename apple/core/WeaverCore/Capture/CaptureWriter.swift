@@ -52,6 +52,8 @@ public final class CaptureWriter: @unchecked Sendable {
         var request = Body()
         var response = Body()
         var messages = 0
+        var isEventStream = false
+        var isGrowthScheduled = false
     }
 
     private struct Body {
@@ -75,6 +77,8 @@ public final class CaptureWriter: @unchecked Sendable {
     /// Larger bodies get a file of their own, so the reader can map them
     /// even when several arrived at once.
     private static let ownFileThreshold = 32 * 1024
+    /// How often an event stream's progress is written for the reader.
+    private static let growthInterval = 0.5
 
     private let root: URL
     private let limits: Limits
@@ -113,7 +117,12 @@ public final class CaptureWriter: @unchecked Sendable {
                 let body: WritableKeyPath<Open, Body> = part == .request ? \.request : \.response
                 if var entry = self.openRequests[flow] {
                     self.openRequests[flow] = nil   // keep the buffer unique while it grows
-                    self.add(chunk, part, to: &entry[keyPath: body], of: flow, in: entry.segment)
+                    let isLive = entry.isEventStream && part == .response
+                    self.add(chunk, part, to: &entry[keyPath: body], of: flow, in: entry.segment, isLive: isLive)
+                    if isLive, !entry.isGrowthScheduled {
+                        entry.isGrowthScheduled = true
+                        self.queue.asyncAfter(deadline: .now() + Self.growthInterval) { self.writeGrowth(of: flow) }
+                    }
                     self.openRequests[flow] = entry
                 }
                 done.resume()
@@ -195,6 +204,7 @@ public final class CaptureWriter: @unchecked Sendable {
         append(full.requestBody, to: &entry.request, in: entry.segment)
         append(full.responseBody, to: &entry.response, in: entry.segment)
 
+        entry.isEventStream = full.responseHeaders.isEventStream
         var record = full
         record.requestBody = nil
         record.responseBody = nil
@@ -227,16 +237,24 @@ public final class CaptureWriter: @unchecked Sendable {
         }
     }
 
-    private func add(_ chunk: Data, _ part: BodyPart, to body: inout Body, of flow: UUID, in segment: Segment) {
+    private func add(_ chunk: Data, _ part: BodyPart, to body: inout Body, of flow: UUID, in segment: Segment,
+                     isLive: Bool) {
         if body.ownFile == nil {
             body.waiting.append(chunk)
-            guard body.waiting.count > Self.ownFileThreshold else { return }
+            guard isLive || body.waiting.count > Self.ownFileThreshold else { return }
             body.ownFile = OwnFile(CaptureFiles.ownFile(part, of: flow, in: segment.url))
             write(body.waiting, to: body.ownFile, in: segment)
             body.waiting = Data()
         } else {
             write(chunk, to: body.ownFile, in: segment)
         }
+    }
+
+    private func writeGrowth(of flow: UUID) {
+        guard let entry = openRequests[flow] else { return }
+        openRequests[flow]?.isGrowthScheduled = false
+        guard let bytes = entry.response.ownFile?.bytes else { return }
+        write(CaptureLine(responseFile: bytes, growing: flow), to: entry.segment)
     }
 
     private func write(_ data: Data, to own: OwnFile?, in segment: Segment) {

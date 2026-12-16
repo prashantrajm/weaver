@@ -69,6 +69,10 @@ struct CaptureLine: Codable {
     var requestFile: Int?
     var responseFile: Int?
 
+    /// An earlier request whose response body, in a file of its own, has
+    /// grown to `responseFile` bytes.
+    var growing: UUID?
+
     /// WebSocket messages to add to an earlier request.
     var socket: UUID?
     var messages: [WebSocketMessage]?

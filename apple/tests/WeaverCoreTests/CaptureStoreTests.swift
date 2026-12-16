@@ -81,6 +81,42 @@ final class CaptureStoreTests: XCTestCase {
         XCTAssertGreaterThan(CaptureFiles.size(of: segment), 920_000)
     }
 
+    func testEventStreamIsReadableWhileItArrives() async throws {
+        let writer = CaptureWriter(root: root), reader = CaptureReader(root: root)
+        let flow = makeFlow("/events", request: Data("question".utf8))
+        writer.save(flow)
+        flow.statusCode = 200
+        flow.responseHeaders = [.init(name: "Content-Type", value: "text/event-stream")]
+        writer.save(flow)
+        writer.flush()
+        _ = await reader.poll()
+
+        var expected = ""
+        for text in ["data: one\n\n", "data: two\n\n"] {
+            await writer.add(Data(text.utf8), .response, to: flow.id)
+            expected += text
+            try await Task.sleep(for: .milliseconds(700))
+            let flows = try await unwrap(reader.poll())
+            XCTAssertEqual(flows.map(\.responseBody), [Data(expected.utf8)])
+            XCTAssertEqual(flows[0].requestBody, Data("question".utf8))
+            XCTAssertEqual(flows[0].statusCode, 200)
+            XCTAssertNil(flows[0].completedAt)
+        }
+
+        await writer.add(Data("data: three\n\n".utf8), .response, to: flow.id)
+        flow.completedAt = Date()
+        writer.save(flow, isFinished: true)
+        writer.flush()
+        for reader in [reader, CaptureReader(root: root)] {
+            let flows = try await unwrap(reader.poll())
+            XCTAssertEqual(flows.map(\.responseBody), [Data((expected + "data: three\n\n").utf8)])
+            XCTAssertNotNil(flows[0].completedAt)
+        }
+        try await Task.sleep(for: .milliseconds(700))
+        let idle = await reader.poll()
+        XCTAssertNil(idle)
+    }
+
     func testGrowingBodyIsSavedOnce() async throws {
         let writer = CaptureWriter(root: root)
         let flow = makeFlow()

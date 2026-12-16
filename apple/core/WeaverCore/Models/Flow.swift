@@ -29,6 +29,13 @@ public final class Flow: Identifiable, @unchecked Sendable {
         get { bodyLock.withLock { storedResponseBody } }
         set { bodyLock.withLock { storedResponseBody = newValue } }
     }
+    func appendToResponseBody(_ bytes: some Sequence<UInt8>) {
+        bodyLock.withLock {
+            if storedResponseBody == nil { storedResponseBody = Data() }
+            storedResponseBody?.append(contentsOf: bytes)
+        }
+    }
+
     /// Headers sent after the body. Only captured for gRPC, which reports the
     /// call's status there.
     public var responseTrailers: [HTTPHeader] = []
@@ -177,10 +184,7 @@ public final class Flow: Identifiable, @unchecked Sendable {
     }
 
     /// The response is a stream of Server-Sent Events.
-    public var isEventStream: Bool {
-        contentType?.split(separator: ";").first?
-            .trimmingCharacters(in: .whitespaces).lowercased() == "text/event-stream"
-    }
+    public var isEventStream: Bool { responseHeaders.isEventStream }
 
     /// The request is a gRPC or gRPC-Web call.
     public var isGRPC: Bool { GRPC.isGRPC(requestContentType) }
@@ -304,6 +308,13 @@ public struct HTTPHeader: Hashable, Sendable, Codable {
     public init(name: String, value: String) {
         self.name = name
         self.value = value
+    }
+}
+
+extension [HTTPHeader] {
+    var isEventStream: Bool {
+        first { $0.name.lowercased() == "content-type" }?.value.split(separator: ";").first?
+            .trimmingCharacters(in: .whitespaces).lowercased() == "text/event-stream"
     }
 }
 
