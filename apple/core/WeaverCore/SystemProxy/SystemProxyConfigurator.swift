@@ -58,10 +58,11 @@ public final class SystemProxyConfigurator: @unchecked Sendable {
 
     // MARK: - Public operations
 
-    /// Route this Mac's HTTP/HTTPS through `host:port`. Returns the display
-    /// names of the services configured (e.g. "Wi-Fi").
+    /// Route this Mac's HTTP/HTTPS through `host:port`, except for the hosts in
+    /// `skipping`. Call again to change those. Returns the display names of the
+    /// services configured (e.g. "Wi-Fi").
     @discardableResult
-    public func enable(host: String, port: Int) throws -> [String] {
+    public func enable(host: String, port: Int, skipping: [String] = []) throws -> [String] {
         let prefs = try openPreferences()
         let services = try configurableServices(in: prefs)
         guard !services.isEmpty else { throw Failure.noConfigurableServices }
@@ -77,7 +78,9 @@ public final class SystemProxyConfigurator: @unchecked Sendable {
             if snapshot[id] == nil, !SystemProxySettings.pointsAt(host: host, port: port, in: current) {
                 snapshot[id] = current
             }
-            SCNetworkProtocolSetConfiguration(proto, SystemProxySettings.applying(host: host, port: port, to: current) as CFDictionary)
+            // Start from the user's settings, so hosts skipped earlier don't stay.
+            let applied = SystemProxySettings.applying(host: host, port: port, to: snapshot[id] ?? current, skipping: skipping)
+            SCNetworkProtocolSetConfiguration(proto, applied as CFDictionary)
             names.append(SCNetworkServiceGetName(service) as String? ?? id)
         }
         try saveSnapshot(snapshot)

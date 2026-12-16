@@ -10,6 +10,7 @@ struct SettingsScreen: View {
     @EnvironmentObject var store: IOSCaptureStore
     @EnvironmentObject var tunnel: TunnelController
     @EnvironmentObject var navigator: Navigator
+    @AppStorage(TunnelCaptureReader.showsOtherKey) private var showsOtherConnections = false
     @AppStorage(AppearanceMode.storageKey) private var appearance: AppearanceMode = .dark
 
     var body: some View {
@@ -18,7 +19,7 @@ struct SettingsScreen: View {
                 VStack(spacing: 26) {
                     ReadinessBanner(trust: store.trustStatus, vpnConnected: tunnel.status == .connected)
 
-                    Panel("Capture", footer: "Captures this device's traffic through an on-device VPN. Nothing leaves the device; the VPN only routes traffic through Weaver so it can be inspected. Blocking HTTP/3 keeps apps on TCP, because QUIC can't be decrypted.") {
+                    Panel("Capture", footer: "Captures this device's traffic through an on-device VPN. Nothing leaves the device; the VPN only routes traffic through Weaver so it can be inspected. Blocking HTTP/3 keeps apps on TCP, because QUIC can't be decrypted. Apple's own services, like Spotlight, iTunes and iCloud, mostly can't be decrypted either, so they skip Weaver. Other connections are DNS, QUIC and the like: they have no readable request, but can show why an app's traffic is missing.") {
                         Toggle(isOn: vpnOn) {
                             PanelRow("Capture", icon: "network.badge.shield.half.filled", subtitle: tunnel.statusText)
                         }
@@ -27,6 +28,10 @@ struct SettingsScreen: View {
                         Toggle(isOn: $store.isRecording) { PanelRow("Recording", icon: "record.circle") }
                             .panelPadding()
                         Toggle(isOn: $store.blockHTTP3) { PanelRow("Block HTTP/3", icon: "bolt.slash") }
+                            .panelPadding()
+                        Toggle(isOn: $store.skipAppleServices) { PanelRow("Skip Apple Services", icon: "apple.logo") }
+                            .panelPadding()
+                        Toggle(isOn: $showsOtherConnections) { PanelRow("Show Other Connections", icon: "network") }
                             .panelPadding()
                         if let error = tunnel.lastError {
                             Text(error).font(.caption).foregroundStyle(.danger).panelPadding()

@@ -4,7 +4,7 @@ import WeaverCore
 import InspectorKit
 
 /// The main capture screen: hosts with their request counts, narrowed by type
-/// chips, filters and search, then the connections that can't be decrypted.
+/// chips, filters and search, then connections that aren't listed as requests.
 /// A host opens its request list.
 struct TrafficScreen: View {
     @EnvironmentObject var store: IOSCaptureStore
@@ -13,6 +13,7 @@ struct TrafficScreen: View {
     @EnvironmentObject var tunnel: TunnelController
     @EnvironmentObject var marks: FlowMarks
     @EnvironmentObject var navigator: Navigator
+    @AppStorage(TunnelCaptureReader.showsOtherKey) private var showsOtherConnections = false
     @State private var isOpeningSession = false
     @State private var isComposing = false
 
@@ -73,12 +74,14 @@ struct TrafficScreen: View {
         return "\(tunnel.isActive ? (store.isRecording ? "Capturing" : "Paused") : "Not capturing") · \(requests)"
     }
 
+    private var listedRecords: [TunnelCaptureRecord] {
+        captures.records.filter { $0.isPlainHTTP || (showsOtherConnections && !$0.isHTTPS) }
+    }
+
     private var tunnelRecords: [TunnelCaptureRecord] {
         // These have no method, status or body to filter on.
         guard store.session == nil, !inspector.filter.isActive else { return [] }
-        // 443/TCP is shown decrypted in the request list, so keep only the rest
-        // here (DNS, QUIC, plain HTTP, other TCP) to avoid duplicating rows.
-        let base = captures.records.filter { !($0.proto == "TCP" && $0.port == 443) }
+        let base = listedRecords
         guard !inspector.searchText.isEmpty else { return base }
         let q = inspector.searchText.lowercased()
         return base.filter { $0.host.lowercased().contains(q) || $0.note.lowercased().contains(q) }
@@ -126,22 +129,10 @@ struct TrafficScreen: View {
                     .navigationLinkIndicatorVisibility(.hidden)
                     .flatRow()
                 }
-                if !tunnelRecords.isEmpty {
-                    ListHeading(title: "Other connections", count: tunnelRecords.count)
-                        .padding(.horizontal, 18).padding(.top, 22).padding(.bottom, 6)
-                        .flatRow()
-                    ForEach(tunnelRecords) { record in
-                        NavigationLink(value: TunnelRecordID(value: record.id)) {
-                            TunnelConnectionRow(record: record)
-                        }
-                        .navigationLinkIndicatorVisibility(.hidden)
-                        .flatRow()
-                    }
-                    Text("Traffic that isn't HTTPS over TCP: DNS, QUIC and plain HTTP. A green dot means the connection is live. QUIC can't be decrypted.")
-                        .font(.caption).foregroundStyle(.inkFaint)
-                        .padding(.horizontal, 18).padding(.vertical, 12)
-                        .flatRow()
-                }
+                connections("Plain HTTP", tunnelRecords.filter(\.isPlainHTTP),
+                            note: "Sent by apps that don't use the system proxy. Only the first request of each connection is read.")
+                connections("Other connections", tunnelRecords.filter { !$0.isPlainHTTP },
+                            note: "DNS, QUIC and other traffic without a readable request. A green dot means the connection is live.")
             }
             .listStyle(.plain)
             .dockInset()
@@ -157,9 +148,29 @@ struct TrafficScreen: View {
         }
     }
 
+    @ViewBuilder
+    private func connections(_ title: String, _ records: [TunnelCaptureRecord], note: String) -> some View {
+        if !records.isEmpty {
+            ListHeading(title: title, count: records.count)
+                .padding(.horizontal, 18).padding(.top, 22).padding(.bottom, 6)
+                .flatRow()
+            ForEach(records) { record in
+                NavigationLink(value: TunnelRecordID(value: record.id)) {
+                    TunnelConnectionRow(record: record)
+                }
+                .navigationLinkIndicatorVisibility(.hidden)
+                .flatRow()
+            }
+            Text(note)
+                .font(.caption).foregroundStyle(.inkFaint)
+                .padding(.horizontal, 18).padding(.vertical, 12)
+                .flatRow()
+        }
+    }
+
     /// Something other than a lack of traffic can be why the list is empty.
     private var isNarrowed: Bool {
-        (!store.flows.isEmpty || !captures.records.isEmpty)
+        (!store.flows.isEmpty || !listedRecords.isEmpty)
             && (inspector.hasFilters || !inspector.search.trimmedQuery.isEmpty)
     }
 

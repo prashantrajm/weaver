@@ -11,7 +11,7 @@ struct BypassEditorView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Bypass list")
                 .font(.headline)
-            Text("Hosts here are tunnelled through without decryption — use it for pinned apps (so they keep working) and hosts you don't want to inspect. Wildcards like `*.apple.com` are supported.")
+            Text("Hosts here are tunnelled through without decryption — use it for pinned apps (so they keep working) and hosts you don't want to inspect. Wildcards like `*.example.com` are supported.")
                 .font(.caption)
                 .foregroundStyle(.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)

@@ -1,12 +1,14 @@
 import Foundation
 import Network
+import WeaverCore
 
 /// One userspace TCP connection. It terminates the client's TCP locally (SYN /
 /// SYN-ACK / ACK, sequence tracking, FIN/RST) and moves the byte stream to an
 /// upstream `NWConnection`. Two upstream modes:
 ///
 ///  - **direct**: connect straight to the real destination (transparent relay).
-///    Used for non-443 traffic and as a fallback when we can't read an SNI.
+///    Used for non-443 traffic, for skipped hosts and as a fallback when we
+///    can't read an SNI.
 ///  - **mitm**: connect to the in-extension `ProxyServer` on loopback and send a
 ///    `CONNECT <sni>:443` preamble, so the proxy terminates TLS with a minted
 ///    leaf and decrypts the exchange. Used for 443 once we sniff the SNI.
@@ -20,12 +22,17 @@ final class TCPFlow: @unchecked Sendable {
     private let onRecord: (TunnelCaptureRecord) -> Void
     private let onClose: (FlowKey) -> Void
     private let mitmProxyPort: UInt16?     // nil → always direct
+    private let filter: HostFilter
 
     private var conn: NWConnection?
     private var state: State = .idle
     private var rcvNext: UInt32 = 0
     private var sndNext: UInt32 = 0
     private var record: TunnelCaptureRecord
+    /// Web connections are recorded once their first bytes name the host, so
+    /// that skipped ones never show up.
+    private var isIdentified: Bool
+    private var isSkipped = false
     private var lastActive = DispatchTime.now()
 
     private enum State { case idle, synReceived, established, closing, closed }
@@ -38,17 +45,20 @@ final class TCPFlow: @unchecked Sendable {
     private var connectRespBuf = Data()     // MITM: accumulates the CONNECT response
 
     init(key: FlowKey, syn: TCPSegment, queue: DispatchQueue, mitmProxyPort: UInt16?,
+         filter: HostFilter,
          writePacket: @escaping (Data) -> Void,
          onRecord: @escaping (TunnelCaptureRecord) -> Void,
          onClose: @escaping (FlowKey) -> Void) {
         self.key = key
         self.queue = queue
         self.mitmProxyPort = mitmProxyPort
+        self.filter = filter
         self.writePacket = writePacket
         self.onRecord = onRecord
         self.onClose = onClose
         // 443 with a proxy available → decide direct-vs-mitm once we see the SNI.
         self.upstream = (key.destPort == 443 && mitmProxyPort != nil) ? .undecided : .direct
+        self.isIdentified = upstream != .undecided && key.destPort != 80
         self.record = TunnelCaptureRecord(
             id: UUID(), startedAt: Date(),
             proto: "TCP", host: key.destDotted, destIP: key.destDotted,
@@ -118,13 +128,26 @@ final class TCPFlow: @unchecked Sendable {
         pendingUp.append(payload)
         if let sni = TLSClientHello.serverName(from: pendingUp) {
             record.host = sni; record.note = "HTTPS " + sni
-            upstream = .mitm
-            openMITM(sni: sni)
+            identify(sni)
+            if isSkipped {
+                upstream = .direct
+                openDirect()
+            } else {
+                upstream = .mitm
+                openMITM(sni: sni)
+            }
         } else if pendingUp.count > 4096 {
+            isIdentified = true
             upstream = .direct                    // give up sniffing; relay directly
             openDirect()
         }
         // else: keep buffering; a later segment may complete the ClientHello.
+    }
+
+    private func identify(_ host: String) {
+        guard !isIdentified else { return }
+        isIdentified = true
+        isSkipped = filter.shouldSkip(host)
     }
 
     /// Queue client bytes once an upstream is chosen. They buffer in `pendingUp`
@@ -279,6 +302,7 @@ final class TCPFlow: @unchecked Sendable {
             record.host = line.host ?? record.host
             record.note = "HTTP " + line.summary
         }
+        identify(record.host)
     }
 
     private func httpRequestLine(_ data: Data) -> (summary: String, host: String?)? {
@@ -292,7 +316,10 @@ final class TCPFlow: @unchecked Sendable {
         return (summary, host)
     }
 
-    private func emit() { onRecord(record) }
+    private func emit() {
+        guard !isSkipped, isIdentified || state == .closed else { return }
+        onRecord(record)
+    }
 
     // MARK: - Teardown
 

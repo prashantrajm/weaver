@@ -49,6 +49,8 @@ final class BodyCopy: @unchecked Sendable {
     private let flow: Flow
     private let part: BodyPart
     private weak var events: ProxyEventHandler?
+    /// False when nobody is told about the flow, so a copy would be wasted.
+    private let isWanted: Bool
     private let lock = NSLock()
     private var data = Data()
 
@@ -56,9 +58,11 @@ final class BodyCopy: @unchecked Sendable {
         self.part = part
         self.flow = flow
         self.events = events
+        isWanted = events != nil
     }
 
     func add(_ chunk: ByteBuffer) async {
+        guard isWanted else { return }
         if let events, await events.saveBody(chunk, part, of: flow) { return }
         if isLive {
             let room = Self.limit - flow.responseSize

@@ -92,6 +92,11 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
         return upgrade.contains("websocket") && connection.contains("upgrade")
     }
 
+    /// Who hears about a request to `host`: nobody when it is skipped.
+    private func events(for host: String) -> ProxyEventHandler? {
+        filter?.shouldSkip(Self.splitAuthority(host, defaultPort: 80).0) == true ? nil : events
+    }
+
     private func startWebSocketInterception(context: ChannelHandlerContext, head: HTTPRequestHead) {
         let scheme = interceptedHost == nil ? "ws" : "wss"
         let (absoluteURLString, host) = Self.resolveURL(head: head, scheme: scheme,
@@ -107,7 +112,7 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
             port: port,
             isTLS: interceptedHost != nil,
             httpVersionLabel: httpVersionLabel,
-            events: events
+            events: events(for: host)
         )
     }
 
@@ -154,6 +159,7 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
             return
         }
 
+        let events = events(for: host)
         let requestHeaders = head.headers.map { HTTPHeader(name: $0.name, value: $0.value) }
         var bodyData: Data?
         if var body, body.readableBytes > 0 {

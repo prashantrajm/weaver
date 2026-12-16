@@ -75,10 +75,11 @@ final class ConnectSniffer: ChannelInboundHandler, RemovableChannelHandler {
         ok.writeString("HTTP/1.1 200 Connection Established\r\n\r\n")
         context.writeAndFlush(wrapOutboundOut(ok), promise: nil)
 
-        if filter?.shouldBypass(host) == true {
+        let isSkipped = filter?.shouldSkip(host) == true
+        if isSkipped || filter?.shouldBypass(host) == true {
             let seed: ByteBuffer? = leftover.isEmpty ? nil : context.channel.allocator.buffer(bytes: leftover)
             let channel = context.channel
-            let events = self.events
+            let events = isSkipped ? nil : self.events
             ClientConnections.connection(for: channel)?.become(.undecrypted)
             context.pipeline.removeHandler(name: Self.name).whenComplete { _ in
                 BlindTunnel.start(clientChannel: channel, host: host, port: port,

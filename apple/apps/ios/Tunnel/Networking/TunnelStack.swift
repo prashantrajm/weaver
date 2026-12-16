@@ -1,5 +1,6 @@
 import Foundation
 import os
+import WeaverCore
 
 /// Identifies a connection by its IPv4 4-tuple.
 struct FlowKey: Hashable {
@@ -22,6 +23,7 @@ final class TunnelStack {
     private let writePacket: (Data) -> Void
     private let store: SharedCaptureStore?
     private let mitmProxyPort: UInt16?
+    private let filter: HostFilter
     private let log = Logger(subsystem: "com.weaver.ios.tunnel", category: "stack")
 
     private var idleTimer: DispatchSourceTimer?
@@ -29,10 +31,12 @@ final class TunnelStack {
     private var tcp: [FlowKey: TCPFlow] = [:]
     private var udp: [FlowKey: UDPFlow] = [:]
 
-    init(writePacket: @escaping (Data) -> Void, store: SharedCaptureStore?, mitmProxyPort: UInt16?) {
+    init(writePacket: @escaping (Data) -> Void, store: SharedCaptureStore?, mitmProxyPort: UInt16?,
+         filter: HostFilter) {
         self.writePacket = writePacket
         self.store = store
         self.mitmProxyPort = mitmProxyPort
+        self.filter = filter
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + 5, repeating: 5, leeway: .seconds(1))
         timer.setEventHandler { [weak self] in self?.tcp.values.forEach { $0.closeIfIdle() } }
@@ -56,6 +60,7 @@ final class TunnelStack {
                 flow.handle(seg)
             } else if seg.isSYN && !seg.isACK {
                 let flow = TCPFlow(key: key, syn: seg, queue: queue, mitmProxyPort: mitmProxyPort,
+                                   filter: filter,
                                    writePacket: writePacket,
                                    onRecord: { [weak self] in self?.store?.upsert($0) },
                                    onClose: { [weak self] k in self?.tcp[k] = nil })
