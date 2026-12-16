@@ -6,7 +6,8 @@ import NIO
 /// Used for hosts on the bypass list: the client's own (possibly pinned) TLS
 /// session passes straight through, so the app works normally and we never see
 /// plaintext. We still record a minimal flow so the user can see the host was
-/// tunnelled rather than silently ignored.
+/// tunnelled rather than silently ignored. Skipped hosts use it without
+/// `events`, which leaves no record.
 enum BlindTunnel {
 
     static func start(

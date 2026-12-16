@@ -20,6 +20,7 @@ public final class SharedCaptureSettings: @unchecked Sendable {
     private enum Key {
         static let bypass = "capture.bypassPatterns"
         static let blockHTTP3 = "capture.blockHTTP3"
+        static let skipApple = "capture.skipAppleServices"
         static let recording = "capture.isRecording"
     }
 
@@ -49,6 +50,12 @@ public final class SharedCaptureSettings: @unchecked Sendable {
         set { defaults.set(newValue, forKey: Key.blockHTTP3) }
     }
 
+    /// Leave Apple's own services out of the capture. On by default.
+    public var skipAppleServices: Bool {
+        get { defaults.object(forKey: Key.skipApple) as? Bool ?? true }
+        set { defaults.set(newValue, forKey: Key.skipApple) }
+    }
+
     /// Whether new requests are recorded. On by default.
     public var isRecording: Bool {
         get { defaults.object(forKey: Key.recording) as? Bool ?? true }
@@ -58,6 +65,7 @@ public final class SharedCaptureSettings: @unchecked Sendable {
     /// Push the stored values into the live proxy state of this process.
     public func apply(to filter: HostFilter) {
         filter.replaceBypass(with: bypassPatterns)
+        filter.skipsAppleServices = skipAppleServices
         HTTP3Policy.blockHTTP3.value = blockHTTP3
     }
 

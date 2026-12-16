@@ -13,14 +13,27 @@ public final class HostFilter: @unchecked Sendable {
 
     private let lock = NSLock()
     private var patterns: [String] = []
+    private var isSkippingApple: Bool
 
-    public init(bypass: [String] = []) {
+    public init(bypass: [String] = [], skipsAppleServices: Bool = false) {
+        isSkippingApple = skipsAppleServices
         self.patterns = normalize(bypass)
     }
 
     public var bypassPatterns: [String] {
         lock.lock(); defer { lock.unlock() }
         return patterns
+    }
+
+    /// Whether traffic to `AppleServices` is passed on without a record of it.
+    public var skipsAppleServices: Bool {
+        get { lock.withLock { isSkippingApple } }
+        set { lock.withLock { isSkippingApple = newValue } }
+    }
+
+    /// Like bypassing, but the connection isn't listed either.
+    public func shouldSkip(_ host: String) -> Bool {
+        skipsAppleServices && AppleServices.contains(host)
     }
 
     public func shouldBypass(_ host: String) -> Bool {

@@ -21,6 +21,7 @@ final class SharedCaptureSettingsTests: XCTestCase {
         let settings = SharedCaptureSettings(defaults: defaults)
         XCTAssertEqual(settings.bypassPatterns, [])
         XCTAssertTrue(settings.blockHTTP3)
+        XCTAssertTrue(settings.skipAppleServices)
         XCTAssertTrue(settings.isRecording)
     }
 
@@ -28,11 +29,13 @@ final class SharedCaptureSettingsTests: XCTestCase {
         let writer = SharedCaptureSettings(defaults: defaults)
         writer.bypassPatterns = ["*.apple.com", "bank.example"]
         writer.blockHTTP3 = false
+        writer.skipAppleServices = false
         writer.isRecording = false
 
         let reader = SharedCaptureSettings(defaults: UserDefaults(suiteName: suiteName)!)
         XCTAssertEqual(reader.bypassPatterns, ["*.apple.com", "bank.example"])
         XCTAssertFalse(reader.blockHTTP3)
+        XCTAssertFalse(reader.skipAppleServices)
         XCTAssertFalse(reader.isRecording)
     }
 
@@ -48,6 +51,7 @@ final class SharedCaptureSettingsTests: XCTestCase {
         XCTAssertFalse(filter.shouldBypass("stale.host"))
         XCTAssertTrue(filter.shouldBypass("api.example.com"))
         XCTAssertFalse(HTTP3Policy.blockHTTP3.value)
+        XCTAssertTrue(filter.shouldSkip("itunes.apple.com"))
     }
 
     func testReplaceBypassNormalizes() {
