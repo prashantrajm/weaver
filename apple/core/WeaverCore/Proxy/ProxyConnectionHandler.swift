@@ -74,7 +74,7 @@ final class ProxyConnectionHandler: ChannelInboundHandler, RemovableChannelHandl
     private func startWebSocketInterception(context: ChannelHandlerContext, head: HTTPRequestHead) {
         let scheme = interceptedHost == nil ? "ws" : "wss"
         let (absoluteURLString, host) = Self.resolveURL(head: head, scheme: scheme,
-                                                        interceptedHost: interceptedHost)
+                                                        interceptedHost: interceptedHost, interceptedPort: interceptedPort)
         let port = interceptedHost == nil
             ? (head.headers.first(name: "host").flatMap { Self.splitAuthority($0, defaultPort: 80).1 } ?? 80)
             : interceptedPort
@@ -95,7 +95,7 @@ final class ProxyConnectionHandler: ChannelInboundHandler, RemovableChannelHandl
     private func forward(context: ChannelHandlerContext, head: HTTPRequestHead, body: ByteBuffer?) {
         let scheme = interceptedHost == nil ? "http" : "https"
         let (absoluteURLString, host) = Self.resolveURL(head: head, scheme: scheme,
-                                                        interceptedHost: interceptedHost)
+                                                        interceptedHost: interceptedHost, interceptedPort: interceptedPort)
         guard let url = URL(string: absoluteURLString) else {
             events?.proxyDidLog("Bad URL: \(absoluteURLString)")
             respondError(context: context, status: .badRequest)
@@ -231,7 +231,8 @@ final class ProxyConnectionHandler: ChannelInboundHandler, RemovableChannelHandl
         return (authority, defaultPort)
     }
 
-    static func resolveURL(head: HTTPRequestHead, scheme: String, interceptedHost: String?) -> (String, String) {
+    static func resolveURL(head: HTTPRequestHead, scheme: String, interceptedHost: String?,
+                           interceptedPort: Int = 443) -> (String, String) {
         // Plain proxy requests use an absolute-form URI already.
         if head.uri.lowercased().hasPrefix("http://") || head.uri.lowercased().hasPrefix("https://") {
             let host = URL(string: head.uri)?.host ?? (interceptedHost ?? "")
@@ -239,6 +240,8 @@ final class ProxyConnectionHandler: ChannelInboundHandler, RemovableChannelHandl
         }
         let host = interceptedHost ?? head.headers.first(name: "host") ?? ""
         let path = head.uri.hasPrefix("/") ? head.uri : "/\(head.uri)"
-        return ("\(scheme)://\(host)\(path)", host)
+        // A Host header already has its port.
+        let port = interceptedHost == nil || interceptedPort == 443 ? "" : ":\(interceptedPort)"
+        return ("\(scheme)://\(host)\(port)\(path)", host)
     }
 }

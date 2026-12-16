@@ -1,4 +1,5 @@
 import XCTest
+import NIOHTTP1
 import NIOSSL
 import NIOCore
 import AsyncHTTPClient
@@ -70,5 +71,17 @@ final class ProxyIntegrationTests: XCTestCase {
         try await client.shutdown()
         let flows = recorder.snapshot()
         XCTAssertTrue(flows.contains { $0.host == "example.com" && $0.isTLS && $0.statusCode == 200 })
+    }
+}
+
+final class ProxyURLTests: XCTestCase {
+    func testDecryptedRequestsKeepTheirPort() {
+        let head = HTTPRequestHead(version: .http1_1, method: .GET, uri: "/a")
+        func url(_ port: Int) -> String {
+            ProxyConnectionHandler.resolveURL(head: head, scheme: "https", interceptedHost: "a.test",
+                                              interceptedPort: port).0
+        }
+        XCTAssertEqual(url(443), "https://a.test/a")
+        XCTAssertEqual(url(8443), "https://a.test:8443/a")
     }
 }
