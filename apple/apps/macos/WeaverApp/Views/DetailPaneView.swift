@@ -249,7 +249,7 @@ private struct MessagePane: View {
         case .form:
             KeyValueList(pairs: (formFields ?? []).map { ($0.name, $0.value) })
         case .events:
-            if let eventStream { EventStreamView(flow: eventStream, model: events) }
+            if let eventStream { EventStreamView(flow: eventStream, key: EventStreamModel.key(for: eventStream), model: events) }
         case .graphql:
             GraphQLOperationsView(operations: graphQL?.operations ?? [])
         case .body:

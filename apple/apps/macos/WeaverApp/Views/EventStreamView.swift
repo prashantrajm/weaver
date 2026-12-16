@@ -6,6 +6,8 @@ import InspectorKit
 /// data.
 struct EventStreamView: View {
     let flow: Flow
+    /// `flow` changes in place, which SwiftUI can't see.
+    let key: EventStreamModel.Key
     @ObservedObject var model: EventStreamModel
 
     @State private var query = ""
@@ -38,7 +40,7 @@ struct EventStreamView: View {
             }
             .frame(minHeight: 80)
         }
-        .task(id: EventStreamModel.key(for: flow)) { await model.update(flow) }
+        .task(id: key) { await model.update(flow) }
         .onChange(of: flow.id) { selection = nil }
     }
 
