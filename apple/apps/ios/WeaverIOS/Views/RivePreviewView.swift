@@ -25,7 +25,7 @@ struct RivePreviewView: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: isFullScreen ? nil : 240)
                 .frame(maxHeight: isFullScreen ? .infinity : nil)
-                .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 12))
+                .background(.surface, in: .rect(cornerRadius: 12))
                 .clipShape(.rect(cornerRadius: 12))
 
             if model.phase == .ready {
@@ -35,7 +35,7 @@ struct RivePreviewView: View {
             Text([model.summary, FlowPresentation.byteString(model.byteCount)]
                     .filter { !$0.isEmpty }.joined(separator: " · "))
                 .font(.caption2.monospaced())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.inkMuted)
         }
         .task { await model.load() }
     }
@@ -46,8 +46,7 @@ struct RivePreviewView: View {
         case .loading:
             ProgressView()
         case .failed(let message):
-            ContentUnavailableView("Can't play this Rive file", systemImage: "exclamationmark.triangle",
-                                   description: Text(message))
+            EmptyState("Can't play this Rive file", message: message, showsWeb: false)
         case .ready:
             if let rive = model.rive {
                 RiveUIViewRepresentable(rive: rive)
@@ -82,8 +81,7 @@ struct RivePreviewView: View {
             }
             .labelStyle(.iconOnly)
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
+        .buttonStyle(.pill)
         .sensoryFeedback(.selection, trigger: model.isPaused)
     }
 
@@ -113,8 +111,7 @@ struct RivePreviewScreen: View {
     var body: some View {
         RivePreviewView(data: data, isFullScreen: true)
             .padding(16)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
+            .screen(title)
     }
 }
 #endif

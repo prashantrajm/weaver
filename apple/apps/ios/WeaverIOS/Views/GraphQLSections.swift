@@ -44,14 +44,14 @@ struct GraphQLOperationCard: View {
                             viewerTitle: operation.name ?? "Query")
             } else if let hash = operation.persistedQueryHash {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Persisted query").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text("Persisted query").font(.caption.weight(.semibold)).foregroundStyle(.inkMuted)
                     Text("The app sent only this hash; the server looks the document up.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(.inkMuted)
                     Text(hash).font(.caption2.monospaced()).textSelection(.enabled)
                 }
             } else {
                 Text("No document in the request (a stored or persisted query).")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.inkMuted)
             }
 
             if let variables = GraphQLPresentation.variablesText(operation) {
@@ -94,23 +94,21 @@ struct CodePreview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.inkMuted)
             if let document {
                 let preview = document.preview(rows: Self.previewRows)
                 BodyLinesView(rows: preview.rows, lineCount: document.lineCount)
                     .padding(.vertical, 8)
                     .padding(.trailing, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 10))
+                    .background(.surface, in: .rect(cornerRadius: 16))
                 NavigationLink {
                     BodyViewerScreen(title: viewerTitle, data: Data(text.utf8), contentType: contentType)
                 } label: {
                     Label(preview.truncated ? "View all \(document.lineCount) lines" : "Open \(title)",
                           systemImage: "arrow.up.left.and.arrow.down.right")
-                        .font(.caption)
                 }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.capsule)
+                .buttonStyle(.pill)
             } else {
                 ProgressView().frame(maxWidth: .infinity)
             }
@@ -144,12 +142,12 @@ struct GraphQLErrorsSection: View {
                                 if error.path != nil || error.code != nil {
                                     Text([error.path, error.code].compactMap { $0 }.joined(separator: " · "))
                                         .font(.caption.monospaced())
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(.inkMuted)
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(10)
-                            .background(Color.red.opacity(0.1), in: .rect(cornerRadius: 10))
+                            .background(Color.danger.opacity(0.1), in: .rect(cornerRadius: 16))
                         }
                     }
                 }
