@@ -33,6 +33,15 @@ final class CaptureController: ObservableObject {
         didSet { HTTP3Policy.blockHTTP3.value = blockHTTP3 }
     }
 
+    /// Leave Apple's own services out of the capture.
+    @Published var skipAppleServices: Bool = UserDefaults.standard.object(forKey: "skipAppleServices") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(skipAppleServices, forKey: "skipAppleServices")
+            hostFilter.skipsAppleServices = skipAppleServices
+            if isRunning, captureThisMac { enableSystemProxy() }
+        }
+    }
+
     // Throughput (bytes since last sample).
     @Published private(set) var bytesIn = 0
     @Published private(set) var bytesOut = 0
@@ -89,7 +98,9 @@ final class CaptureController: ObservableObject {
 
     var caCertificatePath: String { caManager?.certificatePEMURL.path ?? "" }
 
-    init() {}
+    init() {
+        hostFilter.skipsAppleServices = skipAppleServices
+    }
 
     /// Loads (or generates) the CA off the main thread. Keychain access can
     /// block on a system prompt, so this must not run during view/window init.
@@ -281,13 +292,14 @@ final class CaptureController: ObservableObject {
         let needsTrust = trustState != .trusted
         let caManager = self.caManager
         let port = listenPort
+        let skipped = skipAppleServices ? AppleServices.proxyExceptions : []
         systemProxyQueue.async { [weak self] in
             var trust: CAManager.TrustState?
             if needsTrust, let caManager {
                 _ = try? caManager.installAndTrust()
                 trust = caManager.trustState()
             }
-            let outcome = Result { try systemProxy.enable(host: "127.0.0.1", port: port) }
+            let outcome = Result { try systemProxy.enable(host: "127.0.0.1", port: port, skipping: skipped) }
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 if let trust { self.trustState = trust }

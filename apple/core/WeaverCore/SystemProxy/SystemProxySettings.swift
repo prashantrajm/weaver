@@ -25,10 +25,11 @@ public enum SystemProxySettings {
     public static let requiredExceptions = ["localhost", "127.0.0.1", "::1", "*.local", "169.254/16"]
 
     /// Returns `current` with HTTP + HTTPS pointed at `host:port` and the
-    /// required exceptions merged in. Every other key (SOCKS, PAC, FTP, the
+    /// required exceptions and `skipping` merged in. Every other key (SOCKS, PAC, FTP, the
     /// user's own exceptions, `ExcludeSimpleHostnames`) is left untouched so
     /// restoring the snapshot returns the user to exactly where they were.
-    public static func applying(host: String, port: Int, to current: [String: Any]) -> [String: Any] {
+    public static func applying(host: String, port: Int, to current: [String: Any],
+                                skipping: [String] = []) -> [String: Any] {
         var config = current
         config[Key.httpEnable] = 1
         config[Key.httpProxy] = host
@@ -38,7 +39,7 @@ public enum SystemProxySettings {
         config[Key.httpsPort] = port
 
         var exceptions = (current[Key.exceptionsList] as? [String]) ?? []
-        for entry in requiredExceptions where !exceptions.contains(entry) {
+        for entry in requiredExceptions + skipping where !exceptions.contains(entry) {
             exceptions.append(entry)
         }
         config[Key.exceptionsList] = exceptions

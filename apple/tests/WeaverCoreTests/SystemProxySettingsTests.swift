@@ -38,6 +38,16 @@ final class SystemProxySettingsTests: XCTestCase {
         XCTAssertEqual(applied[Key.exceptionsList] as? [String], SystemProxySettings.requiredExceptions)
     }
 
+    func testSkippedHostsJoinTheExceptions() {
+        let applied = SystemProxySettings.applying(host: "127.0.0.1", port: 9090,
+                                                   to: [Key.exceptionsList: ["*.apple.com"]],
+                                                   skipping: AppleServices.proxyExceptions)
+        let exceptions = applied[Key.exceptionsList] as? [String] ?? []
+        XCTAssertTrue(exceptions.contains("apple.com"))
+        XCTAssertTrue(exceptions.contains("*.mzstatic.com"))
+        XCTAssertEqual(exceptions.filter { $0 == "*.apple.com" }.count, 1)
+    }
+
     func testPointsAtDetectsOurConfigOnly() {
         let ours = SystemProxySettings.applying(host: "127.0.0.1", port: 9090, to: [:])
         XCTAssertTrue(SystemProxySettings.pointsAt(host: "127.0.0.1", port: 9090, in: ours))
