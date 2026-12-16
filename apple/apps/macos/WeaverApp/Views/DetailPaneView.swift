@@ -7,6 +7,7 @@ import InspectorKit
 struct DetailPaneView: View {
     @EnvironmentObject var controller: CaptureController
     let flow: Flow?
+    var isSaved = false
 
     var body: some View {
         if let flow {
@@ -98,6 +99,13 @@ struct DetailPaneView: View {
             }
             if let error = flow.error {
                 Text(error).font(.caption).foregroundStyle(.red).lineLimit(1)
+            }
+            if !isSaved {
+                Button("Save", systemImage: "bookmark") { controller.savedForm = SavedRequestForm(saving: flow) }
+                    .buttonStyle(.borderless)
+                    .font(.system(size: 11))
+                    .disabled(!SavedRequests.canSave(flow))
+                    .help("Keep this request and its response in the app")
             }
             if controller.sender.isSending(flow) {
                 Button("Stop", systemImage: "stop.fill") { controller.sender.stop(flow) }

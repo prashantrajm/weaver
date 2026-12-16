@@ -120,6 +120,7 @@ struct DomainRequestsScreen: View {
         switch selection {
         case .allTraffic: return "All Traffic"
         case .marked: return "Marked"
+        case .saved: return "Saved"
         case .app(let name): return name
         case .domain(let host): return host
         }
@@ -130,6 +131,7 @@ struct DomainRequestsScreen: View {
             switch selection {
             case .allTraffic: return true
             case .marked: return marks.isMarked(flow.id)
+            case .saved: return false
             case .app(let name): return flow.appDisplayName == name
             case .domain(let host): return flow.host == host
             }

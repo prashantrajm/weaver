@@ -16,6 +16,9 @@ final class CaptureController: ObservableObject {
     @Published private(set) var session: CaptureSession?
     @Published var sessionError: String?
     let marks = FlowMarks()
+    let saved = SavedRequests(directory: CaptureController.supportDirectory().appendingPathComponent("Saved Requests"))
+    /// The request being named before it is saved, or renamed.
+    @Published var savedForm: SavedRequestForm?
     /// The request open in the editor.
     @Published var editor: RequestEditorViewModel?
     /// The request Weaver sent last, for the list to select.

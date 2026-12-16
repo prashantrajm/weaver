@@ -176,6 +176,8 @@ struct TrafficListView: View {
             if let id = ids.first, let flow = flows.first(where: { $0.id == id }) {
                 FlowMarkMenuItems(flowID: id) { editingNote = flow }
                 Divider()
+                Button("Save Request…") { controller.savedForm = SavedRequestForm(saving: flow) }
+                    .disabled(!SavedRequests.canSave(flow))
                 if flow.canResend {
                     Button("Resend") { controller.resend(flow) }
                     Button("Edit and Resend…") { controller.edit(flow) }
