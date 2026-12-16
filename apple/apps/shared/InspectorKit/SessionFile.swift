@@ -48,21 +48,38 @@ public enum SessionFile {
         let entries: [Entry]
     }
 
-    private struct Entry: Codable {
-        let flow: SharedFlowRecord
+    /// One request with everything a `Flow` holds.
+    struct Entry: Codable, Sendable {
+        var flow: SharedFlowRecord
         var process: ClientProcess?
         var isReplay: Bool?
         var replayOf: UUID?
         var responseIsDecoded: Bool?
         var mark: FlowMark?
+
+        init(_ flow: Flow, mark: FlowMark? = nil) {
+            self.flow = SharedFlowRecord(from: flow, capped: false)
+            process = flow.clientProcess
+            isReplay = flow.isReplay ? true : nil
+            replayOf = flow.replayOf
+            responseIsDecoded = flow.responseIsDecoded ? true : nil
+            self.mark = mark
+        }
+
+        /// The flow, without `replayOf`: it may name a request that is gone.
+        func makeFlow(id: Flow.ID) -> Flow {
+            var record = self.flow
+            record.id = id
+            let flow = record.toFlow()
+            flow.clientProcess = process
+            flow.isReplay = isReplay ?? false
+            flow.responseIsDecoded = responseIsDecoded ?? false
+            return flow
+        }
     }
 
     public static func encode(_ flows: [Flow], marks: [Flow.ID: FlowMark]) throws -> Data {
-        let entries = flows.map { flow in
-            Entry(flow: SharedFlowRecord(from: flow, capped: false), process: flow.clientProcess,
-                  isReplay: flow.isReplay ? true : nil, replayOf: flow.replayOf,
-                  responseIsDecoded: flow.responseIsDecoded ? true : nil, mark: marks[flow.id])
-        }
+        let entries = flows.map { Entry($0, mark: marks[$0.id]) }
         return try JSONEncoder().encode(Document(savedAt: Date(), entries: entries))
     }
 
@@ -88,13 +105,8 @@ public enum SessionFile {
         let ids = Dictionary(document.entries.map { ($0.flow.id, UUID()) }, uniquingKeysWith: { first, _ in first })
         var marks: [Flow.ID: FlowMark] = [:]
         let flows = document.entries.map { entry in
-            var record = entry.flow
-            record.id = ids[record.id] ?? UUID()
-            let flow = record.toFlow()
-            flow.clientProcess = entry.process
-            flow.isReplay = entry.isReplay ?? false
+            let flow = entry.makeFlow(id: ids[entry.flow.id] ?? UUID())
             flow.replayOf = entry.replayOf.flatMap { ids[$0] }
-            flow.responseIsDecoded = entry.responseIsDecoded ?? false
             marks[flow.id] = entry.mark
             return flow
         }
