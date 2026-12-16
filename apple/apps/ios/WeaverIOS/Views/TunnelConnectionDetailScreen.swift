@@ -27,12 +27,10 @@ struct TunnelConnectionDetailScreen: View {
                     .padding(16)
                 }
             } else {
-                ContentUnavailableView("Connection cleared", systemImage: "bolt.slash",
-                                       description: Text("This connection is no longer in the capture list."))
+                EmptyState("Connection cleared", message: "This connection is no longer in the capture list.")
             }
         }
-        .navigationTitle(record?.host ?? "Connection")
-        .navigationBarTitleDisplayMode(.inline)
+        .screen(record?.host ?? "Connection", subtitle: record.map(TunnelConnectionStyle.kind))
         .onAppear { captures.startPolling() }
     }
 
@@ -40,62 +38,52 @@ struct TunnelConnectionDetailScreen: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Image(systemName: TunnelConnectionStyle.icon(record))
-                    .font(.system(size: 22)).foregroundStyle(.tint)
+                    .font(.system(size: 22)).foregroundStyle(.inkMuted)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(record.host)
                         .font(.headline).lineLimit(1).truncationMode(.middle)
                     Text(TunnelConnectionStyle.kind(record))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(.inkMuted)
                 }
                 Spacer()
                 statusPill(record)
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: .rect(cornerRadius: 18))
+        .card()
     }
 
     private func statusPill(_ record: TunnelCaptureRecord) -> some View {
         HStack(spacing: 5) {
-            Circle().fill(record.closed ? Color.secondary : Color.green).frame(width: 8, height: 8)
+            Circle().fill(record.closed ? Color.inkMuted : Color.success).frame(width: 8, height: 8)
             Text(record.closed ? "Closed" : "Live")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(record.closed ? Color.secondary : Color.green)
+                .foregroundStyle(record.closed ? Color.inkMuted : Color.success)
         }
         .padding(.horizontal, 10).padding(.vertical, 5)
-        .glassEffect(.regular, in: .capsule)
+        .background(.raised, in: .capsule)
     }
 
     private func factsCard(_ record: TunnelCaptureRecord) -> some View {
-        VStack(spacing: 0) {
+        Panel {
             factRow("Host", record.host)
-            Divider()
             factRow("Destination IP", record.destIP)
-            Divider()
             factRow("Port", String(record.port))
-            Divider()
             factRow("Protocol", record.proto)
-            Divider()
             factRow("Sent", FlowPresentation.byteString(record.bytesUp))
-            Divider()
             factRow("Received", FlowPresentation.byteString(record.bytesDown))
-            Divider()
             factRow("Started", record.startedAt.formatted(date: .omitted, time: .standard))
         }
-        .padding(12)
-        .glassEffect(.regular, in: .rect(cornerRadius: 16))
     }
 
     private func factRow(_ label: String, _ value: String) -> some View {
         HStack {
-            Text(label).font(.subheadline).foregroundStyle(.secondary)
+            Text(label).font(.subheadline).foregroundStyle(.inkMuted)
             Spacer()
             Text(value).font(.subheadline.monospaced())
                 .lineLimit(1).truncationMode(.middle)
                 .textSelection(.enabled)
         }
-        .padding(.vertical, 8)
+        .panelPadding()
     }
 }
 
@@ -107,14 +95,12 @@ private struct DecryptionNote: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "info.circle").foregroundStyle(.secondary)
-            Text(message).font(.caption).foregroundStyle(.secondary)
+            Image(systemName: "info.circle").foregroundStyle(.inkMuted)
+            Text(message).font(.caption).foregroundStyle(.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer()
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: .rect(cornerRadius: 16))
+        .card()
     }
 
     private var message: String {

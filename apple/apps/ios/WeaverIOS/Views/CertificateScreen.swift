@@ -3,18 +3,14 @@ import SwiftUI
 import WeaverCore
 import InspectorKit
 
-/// Certificate detail screen, pushed from Settings ▸ Tools and from the
-/// Traffic tab's empty state. Wraps the shared `CertificateSetupSection`; navigation
-/// is owned by the presenting stack.
+/// `CertificateSetupSection` as a screen of its own.
 struct CertificateScreen: View {
     var body: some View {
         ScrollView {
             CertificateSetupSection()
                 .padding(16)
         }
-        .navigationTitle("Certificates")
-        .navigationBarTitleDisplayMode(.inline)
-        .background(.background)
+        .screen("Certificates")
     }
 }
 
@@ -42,9 +38,8 @@ struct CertificateSetupSection: View {
                     showShare = true
                 } label: {
                     Label("Get Profile", systemImage: "arrow.down.doc")
-                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.block)
             }
 
             StepCard(
@@ -59,9 +54,8 @@ struct CertificateSetupSection: View {
                     }
                 } label: {
                     Label("Open Settings", systemImage: "gearshape")
-                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(.block(.plain))
             }
 
             Button {
@@ -69,8 +63,7 @@ struct CertificateSetupSection: View {
             } label: {
                 Label("Re-check trust", systemImage: "arrow.clockwise")
             }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.capsule)
+            .buttonStyle(.pill)
 
             CeilingNote()
         }
@@ -99,13 +92,13 @@ private struct TrustStatusCard: View {
             Text(title).font(.title3.weight(.semibold))
             Text(subtitle)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.inkMuted)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity)
-        .padding(20)
-        .glassEffect(.regular.tint(tint.opacity(0.14)), in: .rect(cornerRadius: 22))
+        .padding(.vertical, 6)
+        .card(status == .unknown ? .surface : tint.opacity(0.1))
     }
 
     private var icon: String {
@@ -117,9 +110,9 @@ private struct TrustStatusCard: View {
     }
     private var tint: Color {
         switch status {
-        case .trusted: return .green
-        case .installedNotTrusted: return .orange
-        case .unknown: return .secondary
+        case .trusted: return .success
+        case .installedNotTrusted: return .warning
+        case .unknown: return .inkMuted
         }
     }
     private var title: String {
@@ -152,10 +145,10 @@ private struct StepCard<Action: View>: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
                 ZStack {
-                    Circle().fill(isDone ? Color.green : Color.secondary.opacity(0.25))
+                    Circle().fill(isDone ? Color.success : Color.raisedStrong)
                         .frame(width: 26, height: 26)
                     if isDone {
-                        Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.white)
+                        Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.canvas)
                     } else {
                         Text("\(number)").font(.caption.weight(.bold))
                     }
@@ -164,13 +157,11 @@ private struct StepCard<Action: View>: View {
                 Spacer()
             }
             Text(detail)
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(.subheadline).foregroundStyle(.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
             action()
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassEffect(.regular, in: .rect(cornerRadius: 18))
+        .card()
     }
 }
 
@@ -181,7 +172,7 @@ private struct CeilingNote: View {
             Label("What this can't decrypt", systemImage: "info.circle")
                 .font(.subheadline.weight(.semibold))
             Text("Apps that pin their certificate (banking, hardened apps) and QUIC/HTTP-3 traffic can't be intercepted even when the CA is trusted. Weaver labels those flows honestly rather than showing them as failures.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)

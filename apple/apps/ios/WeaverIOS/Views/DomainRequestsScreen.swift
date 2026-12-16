@@ -32,13 +32,14 @@ struct DomainRequestsScreen: View {
                 NavigationLink(value: flow.id) {
                     RequestRow(flow: flow, mark: marks[flow.id], showsHost: selection == .marked)
                 }
-                .listRowBackground(marks[flow.id].highlight?.color.opacity(0.18))
+                .navigationLinkIndicatorVisibility(.hidden)
+                .flatRow(background: marks[flow.id].highlight?.color.opacity(0.14) ?? .clear)
                 .swipeActions(edge: .leading) {
                     Button(marks[flow.id].isPinned ? "Unpin" : "Pin",
                            systemImage: marks[flow.id].isPinned ? "pin.slash" : "pin") {
                         withAnimation { marks.togglePin(flow.id) }
                     }
-                    .tint(.orange)
+                    .tint(.warning)
                 }
                 .contextMenu {
                     Button("Save Request…", systemImage: "bookmark") { saving = SavedRequestForm(saving: flow) }
@@ -69,15 +70,25 @@ struct DomainRequestsScreen: View {
         .sheet(item: $saving) { SavedRequestSheet(form: $0) }
         .sheet(item: $editingNote) { NoteEditorSheet(flow: $0) }
         .sensoryFeedback(.success, trigger: resendCount)
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $search.query, placement: .navigationBarDrawer(displayMode: .always),
-                    prompt: "Search \(search.scope == .url ? "URL, method, status" : search.scope.rawValue.lowercased())")
-        .searchScopes($search.scope, activation: .onSearchPresentation) {
-            ForEach(FlowSearchScope.allCases) { Text($0.rawValue).tag($0) }
+        .screen(title, subtitle: subtitle,
+                search: ScreenSearch(text: $search.query,
+                                     prompt: "Search \(search.scope == .url ? "URL, method, status" : search.scope.rawValue.lowercased())",
+                                     scope: $search.scope)) {
+            FilterButton(filter: $inspector.filter, flows: store.flows) { open in
+                Menu {
+                    Button(inspector.filter.isActive ? "Filters (\(inspector.filter.activeCount))…" : "Filters…",
+                           systemImage: "line.3.horizontal.decrease", action: open)
+                    if case .domain(let host) = selection {
+                        Button("Clear Requests", systemImage: "trash", role: .destructive) { store.clearDomain(host) }
+                            .disabled(store.session != nil)
+                    }
+                } label: {
+                    RoundIcon(systemImage: inspector.filter.isActive ? "line.3.horizontal.decrease" : "ellipsis",
+                              isOn: inspector.filter.isActive)
+                }
+                .accessibilityLabel("More")
+            }
         }
-        .textInputAutocapitalization(.never)
-        .autocorrectionDisabled()
         .task(id: search.key(for: flows)) { await search.update(flows) }
         .onAppear {
             guard !tookHomeSearch else { return }
@@ -85,33 +96,17 @@ struct DomainRequestsScreen: View {
             search.query = inspector.searchText
             search.scope = inspector.searchScope
         }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                FilterButton(filter: $inspector.filter, flows: store.flows)
-                    .labelStyle(.iconOnly)
-                    .tint(inspector.filter.isActive ? .accentColor : nil)
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                if case .domain(let host) = selection {
-                    Button("Clear", systemImage: "trash", role: .destructive) {
-                        store.clearDomain(host)
-                    }
-                    .disabled(store.session != nil)
-                }
-            }
-        }
         .overlay {
             if visibleFlows.isEmpty {
                 if search.isSearching {
-                    ProgressView("Searching…")
+                    ProgressView()
                 } else if inspector.hasFilters || !search.trimmedQuery.isEmpty {
                     NoMatchesView {
                         inspector.clearFilters()
                         search.query = ""
                     }
                 } else {
-                    ContentUnavailableView("No requests", systemImage: "tray",
-                                           description: Text("Nothing has been captured here yet."))
+                    EmptyState("No requests", message: "Nothing has been captured here yet.")
                 }
             }
         }
@@ -119,6 +114,8 @@ struct DomainRequestsScreen: View {
 
     /// `flows` narrowed by the search.
     private var visibleFlows: [Flow] { flows.filter { search.matches($0, marks: marks) } }
+
+    private var subtitle: String { flows.count == 1 ? "1 request" : "\(flows.count) requests" }
 
     private var title: String {
         switch selection {
@@ -143,8 +140,8 @@ struct DomainRequestsScreen: View {
     }
 }
 
-/// A single request row: status dot, method, path, status code, size/duration,
-/// and — trailing — the wall-clock time it was sent plus its TLS lock.
+/// A single request: how it ended, method and path, then status, protocol,
+/// duration and size, with the time it was sent on the right.
 struct RequestRow: View {
     let flow: Flow
     var mark = FlowMark()
@@ -152,97 +149,79 @@ struct RequestRow: View {
     var showsHost = false
 
     var body: some View {
-        HStack(spacing: 10) {
-            Circle()
-                .fill(FlowPresentation.statusDotColor(flow))
-                .frame(width: 8, height: 8)
-            VStack(alignment: .leading, spacing: 3) {
+        let outcome = FlowPresentation.outcome(flow)
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: outcome.symbol)
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(outcome.color)
+                .frame(width: 20, height: 22)
+                .accessibilityLabel(outcome.label)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    title
+                    Spacer(minLength: 0)
+                    Text(FlowPresentation.timeOfDay(flow.startedAt))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.inkFaint)
+                        .fixedSize()
+                }
+                facts
                 if showsHost {
-                    Text(flow.host).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
-                HStack(spacing: 6) {
-                    if mark.isPinned {
-                        Image(systemName: "pin.fill")
-                            .font(.caption2)
-                            .foregroundStyle(.orange)
-                            .accessibilityLabel("Pinned")
-                    }
-                    if flow.isReplay {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(.tint)
-                            .accessibilityLabel("Replay")
-                    }
-                    Text(flow.method)
-                        .font(.caption.weight(.bold).monospaced())
-                        .foregroundStyle(FlowPresentation.methodColor(flow.method))
-                    if let graphQL = flow.graphQL {
-                        Text(graphQL.title)
-                            .font(.subheadline.weight(.medium).monospaced())
-                            .foregroundStyle(GraphQLPresentation.kindColor(graphQL.operations.first?.kind))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    } else {
-                        Text(flow.path.isEmpty ? "/" : flow.path)
-                            .font(.subheadline)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                }
-                HStack(spacing: 8) {
-                    statusBadge
-                    Text(FlowPresentation.protoLabel(flow))
-                        .font(.caption2.monospaced())
-                        .foregroundStyle(.secondary)
-                    if let duration = FlowPresentation.durationString(flow.durationMS), let ms = flow.durationMS {
-                        Label(duration, systemImage: "timer")
-                            .labelStyle(.titleAndIcon)
-                            .font(.caption2.monospaced())
-                            .foregroundStyle(FlowPresentation.durationColor(ms))
-                    }
-                    Text(FlowPresentation.sizeLabel(flow))
-                        .font(.caption2.monospaced())
-                        .foregroundStyle(.secondary)
+                    Text(flow.host).font(.caption).foregroundStyle(.inkFaint).lineLimit(1)
                 }
                 if !mark.note.isEmpty {
                     Label(mark.note, systemImage: "note.text")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.inkMuted)
                         .lineLimit(2)
                 }
             }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 3) {
-                Text(FlowPresentation.timeOfDay(flow.startedAt))
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(.secondary)
-                Image(systemName: flow.isTLS ? "lock.fill" : "lock.open")
-                    .font(.caption2)
-                    .foregroundStyle(flow.isTLS ? .green : .secondary)
-            }
         }
-        .padding(.vertical, 2)
+        .padding(.horizontal, 18).padding(.vertical, 11)
     }
 
-    @ViewBuilder
-    private var statusBadge: some View {
-        if flow.bypassed {
-            Text("BYPASS").font(.caption2.weight(.bold).monospaced()).foregroundStyle(.secondary)
-        } else if flow.tlsInterceptionFailed {
-            Text("PINNED").font(.caption2.weight(.bold).monospaced()).foregroundStyle(.orange)
-        } else if let status = GRPCPresentation.failure(flow) {
-            Text(status.name)
-                .font(.caption2.weight(.semibold).monospaced())
-                .foregroundStyle(GRPCPresentation.statusColor(status))
-        } else if let code = flow.statusCode {
-            Text("\(code)")
-                .font(.caption2.weight(.semibold).monospaced())
-                .foregroundStyle(FlowPresentation.statusCodeColor(code))
-        } else if flow.error != nil {
-            Text("ERR").font(.caption2.weight(.bold).monospaced()).foregroundStyle(.red)
-        } else {
-            Text("…").font(.caption2).foregroundStyle(.secondary)
+    private var title: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if mark.isPinned {
+                Image(systemName: "pin.fill")
+                    .font(.caption2).foregroundStyle(.warning)
+                    .accessibilityLabel("Pinned")
+            }
+            if flow.isReplay {
+                Image(systemName: "arrow.clockwise")
+                    .font(.caption2.weight(.bold)).foregroundStyle(.brand)
+                    .accessibilityLabel("Replay")
+            }
+            if let graphQL = flow.graphQL {
+                Text(graphQL.title)
+                    .foregroundStyle(GraphQLPresentation.kindColor(graphQL.operations.first?.kind))
+            } else {
+                Text(flow.path.isEmpty ? "/" : flow.path).foregroundStyle(.ink)
+            }
         }
+        .font(.subheadline.weight(.medium))
+        .lineLimit(1)
+        .truncationMode(.middle)
+    }
+
+    private var facts: some View {
+        let status = FlowPresentation.statusText(flow)
+        return HStack(spacing: 8) {
+            Text(flow.method)
+                .fontWeight(.semibold)
+                .foregroundStyle(FlowPresentation.methodColor(flow.method))
+            Text(status.text).fontWeight(.semibold).foregroundStyle(status.color)
+            if let ms = flow.durationMS, let duration = FlowPresentation.durationString(ms) {
+                Text(duration).foregroundStyle(ms < 1000 ? Color.inkMuted : FlowPresentation.durationColor(ms))
+            }
+            Text(FlowPresentation.sizeLabel(flow)).foregroundStyle(.inkMuted)
+            Text(FlowPresentation.protoLabel(flow)).foregroundStyle(.inkFaint)
+            if !flow.isTLS {
+                Image(systemName: "lock.open").foregroundStyle(.inkFaint).accessibilityLabel("Not encrypted")
+            }
+        }
+        .font(.caption.monospaced())
+        .lineLimit(1)
     }
 }
 #endif

@@ -35,45 +35,42 @@ struct RequestEditorScreen: View {
     }
 
     var body: some View {
-        NavigationStack {
+        SheetFrame(title: editor.title,
+                   confirm: .init(title: "Send", systemImage: "arrow.up", isEnabled: editor.canSend, perform: send),
+                   close: { if editor.isModified { confirmDiscard = true } else { dismiss() } }) {
             Form {
-                requestLine
-                if editor.isModified, !editor.isNew { changesSection }
-                if editor.draft.bodyIsIncomplete { incompleteBodySection }
-                if editor.canEditQuery { querySection }
-                headersSection
-                bodySection
+                Group {
+                    requestLine
+                    if editor.isModified, !editor.isNew { changesSection }
+                    if editor.draft.bodyIsIncomplete { incompleteBodySection }
+                    if editor.canEditQuery { querySection }
+                    headersSection
+                    bodySection
+                }
+                .listRowBackground(Color.raised.opacity(0.7))
+                .listRowSeparatorTint(.hairline)
             }
+            .weaverForm()
+            .contentMargins(.top, 8, for: .scrollContent)
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle(editor.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { toolbar }
-            .interactiveDismissDisabled(editor.isModified)
-            .onAppear { if editor.isNew { focus = .url } }
-            .confirmationDialog(editor.isNew ? "Discard this request?" : "Discard your changes?", isPresented: $confirmDiscard, titleVisibility: .visible) {
-                Button(editor.isNew ? "Discard Request" : "Discard Changes", role: .destructive) { dismiss() }
-                Button("Keep Editing", role: .cancel) {}
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if focus != nil {
+                    Button("Hide Keyboard", systemImage: "keyboard.chevron.compact.down") { focus = nil }
+                        .labelStyle(.iconOnly)
+                        .font(.system(size: 17, weight: .medium)).foregroundStyle(.ink)
+                        .frame(width: 52, height: 44)
+                        .floatingSurface(.capsule, fill: .raised)
+                        .buttonStyle(.press)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.horizontal, 16).padding(.bottom, 10)
+                }
             }
         }
-    }
-
-    // MARK: - Toolbar
-
-    @ToolbarContentBuilder
-    private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) {
-            Button("Cancel", systemImage: "xmark") {
-                if editor.isModified { confirmDiscard = true } else { dismiss() }
-            }
-        }
-        ToolbarItem(placement: .confirmationAction) {
-            Button("Send", systemImage: "paperplane.fill", action: send)
-                .buttonStyle(.glassProminent)
-                .disabled(!editor.canSend)
-        }
-        ToolbarItemGroup(placement: .keyboard) {
-            Spacer()
-            Button("Done") { focus = nil }
+        .interactiveDismissDisabled(editor.isModified)
+        .onAppear { if editor.isNew { focus = .url } }
+        .confirmationDialog(editor.isNew ? "Discard this request?" : "Discard your changes?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+            Button(editor.isNew ? "Discard Request" : "Discard Changes", role: .destructive) { dismiss() }
+            Button("Keep Editing", role: .cancel) {}
         }
     }
 
@@ -100,7 +97,7 @@ struct RequestEditorScreen: View {
                             .foregroundStyle(FlowPresentation.methodColor(editor.draft.method))
                         Image(systemName: "chevron.up.chevron.down")
                             .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.inkMuted)
                     }
                 }
                 .accessibilityLabel("Method, \(editor.draft.method)")
@@ -116,7 +113,7 @@ struct RequestEditorScreen: View {
         } footer: {
             if let error = editor.visibleError {
                 Label(error.localizedDescription, systemImage: "exclamationmark.circle")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.danger)
             }
         }
     }
@@ -127,20 +124,19 @@ struct RequestEditorScreen: View {
         Section {
             HStack(spacing: 10) {
                 Image(systemName: "pencil.circle.fill")
-                    .foregroundStyle(.tint)
+                    .foregroundStyle(.brand)
                     .font(.title3)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Edited").font(.subheadline.weight(.semibold))
                     Text(editor.changeSummary.joined(separator: " · "))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.inkMuted)
                 }
                 Spacer()
                 Button("Reset") {
                     withAnimation(.snappy) { editor.reset() }
                 }
-                .buttonStyle(.glass)
-                .controlSize(.small)
+                .buttonStyle(.pill)
             }
         }
     }
@@ -151,7 +147,7 @@ struct RequestEditorScreen: View {
                 Text("Only the start of this body was captured, so the request would send less than the app did.")
                     .font(.footnote)
             } icon: {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.warning)
             }
         }
     }
@@ -166,18 +162,19 @@ struct RequestEditorScreen: View {
                         get: { row.name }, set: { editor.setQueryName($0, at: row.id) }))
                         .font(.subheadline.weight(.medium))
                         .focused($focus, equals: .queryName(row.id))
-                    Text("=").foregroundStyle(.tertiary)
+                    Text("=").foregroundStyle(.inkFaint)
                     TextField("value", text: Binding(
                         get: { row.value }, set: { editor.setQueryValue($0, at: row.id) }))
                         .font(.footnote.monospaced())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.inkMuted)
                 }
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
             }
             .onDelete { editor.removeQueryItems(at: $0) }
 
-            Button("Add Parameter", systemImage: "plus.circle.fill") {
+            Button("Add Parameter", systemImage: "plus") {
                 editor.addQueryItem()
                 focus = .queryName(editor.queryRows.count - 1)
             }
@@ -204,7 +201,7 @@ struct RequestEditorScreen: View {
                     }
                 }
             } label: {
-                Label("Add Header", systemImage: "plus.circle.fill")
+                Label("Add Header", systemImage: "plus")
             } primaryAction: {
                 addHeader("")
             }
@@ -234,6 +231,7 @@ struct RequestEditorScreen: View {
                 }
             } else {
                 TextEditor(text: $editor.bodyText)
+                    .scrollContentBackground(.hidden)
                     .font(.footnote.monospaced())
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -243,7 +241,7 @@ struct RequestEditorScreen: View {
                         if editor.bodyText.isEmpty {
                             Text("No body")
                                 .font(.footnote.monospaced())
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(.inkFaint)
                                 .padding(.top, 8).padding(.leading, 5)
                                 .allowsHitTesting(false)
                         }
@@ -263,7 +261,7 @@ struct RequestEditorScreen: View {
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 if let problem = editor.jsonProblem {
-                    Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                    Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.warning)
                 }
                 if let warning = editor.bodyIgnoredWarning {
                     Label(warning, systemImage: "info.circle")
@@ -298,9 +296,7 @@ struct RequestEditorScreen: View {
                     .disabled(editor.jsonProblem != nil || editor.bodyText.isEmpty)
             }
         }
-        .font(.caption)
-        .buttonStyle(.glass)
-        .controlSize(.small)
+        .buttonStyle(.pill)
     }
 
     private var contentTypeLabel: String {
@@ -321,7 +317,7 @@ private struct HeaderEditorRow: View {
             } label: {
                 Image(systemName: header.isEnabled ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(header.isEnabled ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                    .foregroundStyle(header.isEnabled ? Color.brand : .inkFaint)
                     .contentTransition(.symbolEffect(.replace))
             }
             .buttonStyle(.plain)
@@ -334,7 +330,7 @@ private struct HeaderEditorRow: View {
                     .focused(focus, equals: .headerName(header.id))
                 TextField("Value", text: $header.value, axis: .vertical)
                     .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.inkMuted)
                     .lineLimit(1...5)
             }
             .textInputAutocapitalization(.never)
@@ -362,12 +358,14 @@ private struct SectionTitle: View {
         HStack(spacing: 6) {
             Text(title)
             if let count, count > 0 {
-                Text("\(count)").monospacedDigit().foregroundStyle(.secondary)
+                Text("\(count)").monospacedDigit().foregroundStyle(.inkMuted)
             }
             if let detail {
-                Text("· \(detail)").foregroundStyle(.secondary)
+                Text("· \(detail)").foregroundStyle(.inkMuted)
             }
         }
+        .font(.footnote.weight(.medium))
+        .foregroundStyle(.inkMuted)
     }
 }
 #endif
