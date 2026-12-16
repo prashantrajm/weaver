@@ -354,6 +354,9 @@ private struct MessageSections: View {
             if isResponse, flow.graphQL != nil {
                 GraphQLErrorsSection(data: flow.displayResponseBody)
             }
+            if isResponse, flow.isEventStream {
+                EventStreamSection(flow: flow)
+            }
             if isResponse, let status = flow.grpcStatus {
                 GRPCStatusSection(status: status)
             }
