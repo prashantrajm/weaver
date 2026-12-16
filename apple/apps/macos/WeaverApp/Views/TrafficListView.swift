@@ -6,7 +6,7 @@ import InspectorKit
 struct TypeFilterTabs: View {
     @Binding var selection: FlowKind?
 
-    private let kinds: [FlowKind] = [.http, .https, .websocket, .graphql, .grpc, .json, .form, .xml, .js, .css, .document, .media]
+    private let kinds: [FlowKind] = [.http, .https, .websocket, .graphql, .grpc, .eventStream, .json, .form, .xml, .js, .css, .document, .media]
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -176,6 +176,13 @@ struct TrafficListView: View {
             if let id = ids.first, let flow = flows.first(where: { $0.id == id }) {
                 FlowMarkMenuItems(flowID: id) { editingNote = flow }
                 Divider()
+                Button("Save Request…") { controller.savedForm = SavedRequestForm(saving: flow) }
+                    .disabled(!SavedRequests.canSave(flow))
+                if flow.canResend {
+                    Button("Resend") { controller.resend(flow) }
+                    Button("Edit and Resend…") { controller.edit(flow) }
+                    Divider()
+                }
                 if !flow.bypassed {
                     Menu("Copy as") {
                         CopyAsMenuItems(flow: flow)

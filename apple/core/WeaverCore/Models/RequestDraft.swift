@@ -128,6 +128,23 @@ public struct RequestDraft: Equatable, Sendable {
         part.addingPercentEncoding(withAllowedCharacters: queryPartAllowed) ?? part
     }
 
+    /// `url` with a scheme when it was typed without one: http for this
+    /// device, https for anything else.
+    static func addingScheme(to url: String) -> String {
+        let url = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !url.isEmpty, !url.contains("://") else { return url }
+        let isLocal = ["localhost", "127.0.0.1", "[::1]"].contains { host in
+            url.lowercased().hasPrefix(host) && !(url.dropFirst(host.count).first.map { $0.isLetter || $0 == "." } ?? false)
+        }
+        return (isLocal ? "http://" : "https://") + url
+    }
+
+    public func withScheme() -> RequestDraft {
+        var draft = self
+        draft.url = Self.addingScheme(to: url)
+        return draft
+    }
+
     // MARK: - Header helpers
 
     /// The first enabled header with this name (case-insensitive).
@@ -239,7 +256,7 @@ public struct ValidatedRequest: Equatable, Sendable {
             requestHeaders: headers,
             requestBody: body,
             isTLS: scheme == "https",
-            clientDescription: "Weaver (replay)")
+            clientDescription: sourceFlowID == nil ? "Weaver" : "Weaver (replay)")
         flow.replayOf = sourceFlowID
         flow.isReplay = true
         return flow

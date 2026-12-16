@@ -130,7 +130,7 @@ public enum WebSocketPresentation {
         return text
     }
 
-    private static func oneLine(_ text: String) -> String {
+    static func oneLine(_ text: String) -> String {
         var result = ""
         var lastWasSpace = false
         for character in text {

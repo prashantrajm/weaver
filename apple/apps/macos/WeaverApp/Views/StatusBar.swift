@@ -12,6 +12,7 @@ struct StatusBar: View {
     let isSearching: Bool
     let visibleCount: Int
     let totalCount: Int
+    var showsSaved = false
 
     @State private var isExporting = false
 
@@ -38,6 +39,7 @@ struct StatusBar: View {
             .controlSize(.small)
             .fixedSize()
             .help("Where to search")
+            .disabled(showsSaved)
 
             Divider().frame(height: 14)
 
@@ -72,6 +74,7 @@ struct StatusBar: View {
     }
 
     private var searchPrompt: String {
+        if showsSaved { return "Search saved requests…" }
         switch searchScope {
         case .url: return "Search URL, method, status…"
         case .headers: return "Search headers…"

@@ -52,6 +52,8 @@ public final class CaptureWriter: @unchecked Sendable {
         var request = Body()
         var response = Body()
         var messages = 0
+        var isEventStream = false
+        var isGrowthScheduled = false
     }
 
     private struct Body {
@@ -75,6 +77,8 @@ public final class CaptureWriter: @unchecked Sendable {
     /// Larger bodies get a file of their own, so the reader can map them
     /// even when several arrived at once.
     private static let ownFileThreshold = 32 * 1024
+    /// How often an event stream's progress is written for the reader.
+    private static let growthInterval = 0.5
 
     private let root: URL
     private let limits: Limits
@@ -85,6 +89,8 @@ public final class CaptureWriter: @unchecked Sendable {
     private let encoder = CaptureFiles.encoder()
 
     private var current: Segment?
+    /// Outlives `clear()`, so a name is never used twice.
+    private var lastName = 0
     private var older: [(url: URL, requests: Int, bytes: Int)] = []
     private var openRequests: [UUID: Open] = [:]
     /// Recently finished requests, so a late event doesn't save one twice.
@@ -113,7 +119,12 @@ public final class CaptureWriter: @unchecked Sendable {
                 let body: WritableKeyPath<Open, Body> = part == .request ? \.request : \.response
                 if var entry = self.openRequests[flow] {
                     self.openRequests[flow] = nil   // keep the buffer unique while it grows
-                    self.add(chunk, part, to: &entry[keyPath: body], of: flow, in: entry.segment)
+                    let isLive = entry.isEventStream && part == .response
+                    self.add(chunk, part, to: &entry[keyPath: body], of: flow, in: entry.segment, isLive: isLive)
+                    if isLive, !entry.isGrowthScheduled {
+                        entry.isGrowthScheduled = true
+                        self.queue.asyncAfter(deadline: .now() + Self.growthInterval) { self.writeGrowth(of: flow) }
+                    }
                     self.openRequests[flow] = entry
                 }
                 done.resume()
@@ -195,6 +206,7 @@ public final class CaptureWriter: @unchecked Sendable {
         append(full.requestBody, to: &entry.request, in: entry.segment)
         append(full.responseBody, to: &entry.response, in: entry.segment)
 
+        entry.isEventStream = full.responseHeaders.isEventStream
         var record = full
         record.requestBody = nil
         record.responseBody = nil
@@ -227,16 +239,24 @@ public final class CaptureWriter: @unchecked Sendable {
         }
     }
 
-    private func add(_ chunk: Data, _ part: BodyPart, to body: inout Body, of flow: UUID, in segment: Segment) {
+    private func add(_ chunk: Data, _ part: BodyPart, to body: inout Body, of flow: UUID, in segment: Segment,
+                     isLive: Bool) {
         if body.ownFile == nil {
             body.waiting.append(chunk)
-            guard body.waiting.count > Self.ownFileThreshold else { return }
+            guard isLive || body.waiting.count > Self.ownFileThreshold else { return }
             body.ownFile = OwnFile(CaptureFiles.ownFile(part, of: flow, in: segment.url))
             write(body.waiting, to: body.ownFile, in: segment)
             body.waiting = Data()
         } else {
             write(chunk, to: body.ownFile, in: segment)
         }
+    }
+
+    private func writeGrowth(of flow: UUID) {
+        guard let entry = openRequests[flow] else { return }
+        openRequests[flow]?.isGrowthScheduled = false
+        guard let bytes = entry.response.ownFile?.bytes else { return }
+        write(CaptureLine(responseFile: bytes, growing: flow), to: entry.segment)
     }
 
     private func write(_ data: Data, to own: OwnFile?, in segment: Segment) {
@@ -300,8 +320,9 @@ public final class CaptureWriter: @unchecked Sendable {
         dropOldest()
         // Named by time, and always after the newest one even if the clock
         // was set back.
-        let newest = older.last.flatMap { Int($0.url.lastPathComponent) } ?? 0
+        let newest = max(lastName, older.last.flatMap { Int($0.url.lastPathComponent) } ?? 0)
         let name = max(Int(Date().timeIntervalSince1970 * 1000), newest + 1)
+        lastName = name
         let url = root.appendingPathComponent(String(format: "%015ld", name), isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         current = Segment(url: url, requests: 0)

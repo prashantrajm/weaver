@@ -22,11 +22,14 @@ struct WeaverApp: App {
             ContentView()
                 .environmentObject(controller)
                 .environmentObject(controller.marks)
+                .environmentObject(controller.saved)
                 .frame(minWidth: 1100, minHeight: 700)
         }
         .windowStyle(.titleBar)
         .commands {
             CommandGroup(replacing: .newItem) {
+                Button("New Request…", action: controller.compose)
+                    .keyboardShortcut("n")
                 Button("Open Session or HAR…", action: controller.openSessionPanel)
                     .keyboardShortcut("o")
             }

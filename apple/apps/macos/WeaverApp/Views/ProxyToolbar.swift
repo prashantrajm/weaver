@@ -26,6 +26,11 @@ struct ProxyToolbar: View {
             }
             .disabled(controller.session != nil)
 
+            Button(action: controller.compose) {
+                Label("New Request", systemImage: "square.and.pencil")
+            }
+            .help("Write a request and send it")
+
             thisMacToggle
 
             Spacer()

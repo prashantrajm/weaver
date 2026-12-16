@@ -8,6 +8,8 @@ import InspectorKit
 /// pretty-printed or as a tree, text as is, binary as a hex dump, and
 /// GraphQL-over-WebSocket operations decoded.
 struct WebSocketInspectorView: View {
+    /// Redraws this view when `flow` changes in place, which SwiftUI can't see.
+    @EnvironmentObject private var controller: CaptureController
     let flow: Flow
 
     @State private var direction: WebSocketDirectionFilter = .all

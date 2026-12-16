@@ -28,6 +28,9 @@ public struct WeaverRootView: View {
             Tab("Traffic", systemImage: "arrow.left.arrow.right") {
                 TrafficScreen()
             }
+            Tab("Saved", systemImage: "bookmark") {
+                SavedRequestsScreen()
+            }
             Tab("Settings", systemImage: "gearshape") {
                 SettingsScreen()
             }
@@ -36,6 +39,8 @@ public struct WeaverRootView: View {
         .preferredColorScheme(appearance.colorScheme)
         .environmentObject(store)
         .environmentObject(store.marks)
+        .environmentObject(store.saved)
+        .modifier(SavedRequestsAlert(saved: store.saved))
         .environmentObject(inspector)
         .environmentObject(captures)
         .environmentObject(tunnel)
@@ -50,6 +55,19 @@ public struct WeaverRootView: View {
             if ProcessInfo.processInfo.environment["WEAVER_SELFTEST"] == "1" {
                 store.runSelfTest()
             }
+        }
+    }
+}
+
+private struct SavedRequestsAlert: ViewModifier {
+    @ObservedObject var saved: SavedRequests
+
+    func body(content: Content) -> some View {
+        content.alert("Saved Requests", isPresented: Binding(get: { saved.errorMessage != nil },
+                                                             set: { if !$0 { saved.errorMessage = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(saved.errorMessage ?? "")
         }
     }
 }

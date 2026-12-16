@@ -7,6 +7,8 @@ import InspectorKit
 /// messages as they arrive — filterable by direction and text. Tap a message
 /// to open its payload in the full-screen viewer (JSON tree, search, copy).
 struct WebSocketSections: View {
+    /// Redraws this view when `flow` changes in place, which SwiftUI can't see.
+    @EnvironmentObject private var store: IOSCaptureStore
     let flow: Flow
 
     @State private var direction: WebSocketDirectionFilter = .all

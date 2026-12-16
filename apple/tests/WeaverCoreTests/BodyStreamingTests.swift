@@ -64,6 +64,19 @@ final class BodyStreamingTests: XCTestCase {
         XCTAssertTrue(client.isIntact)
     }
 
+    func testEventStreamIsCapturedWhileItArrives() async throws {
+        let run = try await start { .init(size: 64 << 10, contentType: "text/event-stream", staysOpen: true) }
+        let client = try await run.get("/")
+        let flow = try await run.events.updated { $0.responseSize == 64 << 10 }
+        XCTAssertNil(flow.completedAt)
+        XCTAssertEqual(flow.statusCode, 200)
+        XCTAssertEqual(client.received, 64 << 10)
+
+        try await client.channel.close()
+        let finished = try await run.events.completed()
+        XCTAssertEqual(finished.responseSize, 64 << 10)
+    }
+
     func testResponseCutOffHalfway() async throws {
         let run = try await start { .init(size: 1 << 20, closesAfter: 400_000) }
         let client = try await run.get("/")
@@ -260,6 +273,8 @@ private struct Reply: Sendable {
     var closesWhenDone = false
     var readsBody = true
     var answers = true
+    var contentType: String?
+    var staysOpen = false
 }
 
 private final class Origin: @unchecked Sendable {
@@ -399,7 +414,8 @@ private final class OriginHandler: ChannelDuplexHandler, @unchecked Sendable {
         case .body(let chunk): origin.received.add(chunk.readableBytes)
         case .end:
             guard reply.answers else { return }
-            let headers: HTTPHeaders = reply.hasLength ? ["Content-Length": "\(reply.size)"] : [:]
+            var headers: HTTPHeaders = reply.hasLength && !reply.staysOpen ? ["Content-Length": "\(reply.size)"] : [:]
+            if let type = reply.contentType { headers.add(name: "Content-Type", value: type) }
             context.write(wrapOutboundOut(.head(.init(version: .http1_1, status: .init(statusCode: reply.status), headers: headers))), promise: nil)
             sendMore(context)
         }
@@ -411,6 +427,7 @@ private final class OriginHandler: ChannelDuplexHandler, @unchecked Sendable {
             return
         }
         guard written < reply.size else {
+            if reply.staysOpen { return }
             context.writeAndFlush(wrapOutboundOut(.end(nil))).whenComplete { _ in
                 if self.reply.closesWhenDone { context.close(promise: nil) }
             }
@@ -431,10 +448,12 @@ private final class Events: ProxyEventHandler, @unchecked Sendable {
     let saved = Counter()
     private let lock = NSLock()
     private var done: Flow?
+    private var latest: Flow?
 
     init(savesBodies: Bool) { self.savesBodies = savesBodies }
 
     func flowDidStart(_ flow: Flow) {}
+    func flowDidUpdate(_ flow: Flow) { lock.withLock { latest = flow } }
     func flowDidComplete(_ flow: Flow) { lock.withLock { done = flow } }
     func proxyDidLog(_ message: String) {}
     func saveBody(_ chunk: ByteBuffer, _ part: BodyPart, of flow: Flow) async -> Bool {
@@ -443,9 +462,15 @@ private final class Events: ProxyEventHandler, @unchecked Sendable {
         return true
     }
 
-    func completed() async throws -> Flow {
+    func completed() async throws -> Flow { try await wait { self.done } }
+
+    func updated(until condition: (Flow) -> Bool) async throws -> Flow {
+        try await wait { self.latest.flatMap { condition($0) ? $0 : nil } }
+    }
+
+    private func wait(for flow: () -> Flow?) async throws -> Flow {
         for _ in 0..<500 {
-            if let flow = lock.withLock({ done }) { return flow }
+            if let flow = lock.withLock(flow) { return flow }
             try await Task.sleep(for: .milliseconds(10))
         }
         throw ChannelError.eof

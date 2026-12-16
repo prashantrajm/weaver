@@ -5,7 +5,9 @@ import InspectorKit
 /// Split Request | Response detail pane with Header/Query/Body/Raw tabs and
 /// content-aware pretty-printing (M1.3).
 struct DetailPaneView: View {
+    @EnvironmentObject var controller: CaptureController
     let flow: Flow?
+    var isSaved = false
 
     var body: some View {
         if let flow {
@@ -52,7 +54,8 @@ struct DetailPaneView: View {
                                     showsGraphQLErrors: graphQL != nil,
                                     grpc: flow.grpcResponse,
                                     grpcStatus: flow.grpcStatus,
-                                    trailers: flow.responseTrailers)
+                                    trailers: flow.responseTrailers,
+                                    eventStream: flow.isEventStream ? flow : nil)
                     }
                 }
             }
@@ -97,6 +100,29 @@ struct DetailPaneView: View {
             if let error = flow.error {
                 Text(error).font(.caption).foregroundStyle(.red).lineLimit(1)
             }
+            if !isSaved {
+                Button("Save", systemImage: "bookmark") { controller.savedForm = SavedRequestForm(saving: flow) }
+                    .buttonStyle(.borderless)
+                    .font(.system(size: 11))
+                    .disabled(!SavedRequests.canSave(flow))
+                    .help("Keep this request and its response in the app")
+            }
+            if controller.sender.isSending(flow) {
+                Button("Stop", systemImage: "stop.fill") { controller.sender.stop(flow) }
+                    .controlSize(.small)
+            }
+            if flow.canResend {
+                Menu {
+                    Button("Edit and Resend…") { controller.edit(flow) }
+                } label: {
+                    Label("Resend", systemImage: "arrow.clockwise").font(.system(size: 11))
+                } primaryAction: {
+                    controller.resend(flow)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("Send this request again")
+            }
             if !flow.bypassed {
                 CopyAsMenu(flow: flow)
             }
@@ -125,11 +151,14 @@ private struct MessagePane: View {
     var grpc: GRPCBody? = nil
     var grpcStatus: GRPCStatus? = nil
     var trailers: [HTTPHeader] = []
+    var eventStream: Flow? = nil
 
     enum Tab: String, CaseIterable {
-        case header = "Header", query = "Query", auth = "Auth", cookies = "Cookies", form = "Form", graphql = "GraphQL", body = "Body", tree = "Tree", raw = "Raw", preview = "Preview"
+        case header = "Header", query = "Query", auth = "Auth", cookies = "Cookies", form = "Form", events = "Events", graphql = "GraphQL", body = "Body", tree = "Tree", raw = "Raw", preview = "Preview"
     }
-    @State private var tab: Tab = .header
+    /// Nil until the user picks one.
+    @State private var tab: Tab?
+    @StateObject private var events = EventStreamModel()
 
     private var queryItems: [(String, String)] {
         URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
@@ -144,6 +173,7 @@ private struct MessagePane: View {
     // Only the tabs this message has something for.
     private var tabs: [Tab] {
         var t: [Tab] = isRequest ? [.header, .query] : [.header]
+        if eventStream != nil { t.append(.events) }
         if authorization != nil { t.append(.auth) }
         if !cookies.isEmpty { t.append(.cookies) }
         if FormField.isForm(contentType), !(bodyData?.isEmpty ?? true) { t.append(.form) }
@@ -158,7 +188,10 @@ private struct MessagePane: View {
     private var readableData: Data? { grpc?.json ?? bodyData }
     private var readableType: String? { grpc == nil ? contentType : GRPCPresentation.readableContentType }
 
-    private var activeTab: Tab { tabs.contains(tab) ? tab : .header }
+    private var activeTab: Tab {
+        if let tab, tabs.contains(tab) { return tab }
+        return eventStream == nil ? .header : .events
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -179,7 +212,7 @@ private struct MessagePane: View {
                         .help("Shown decoded. The proxy relays the body to the app exactly as the server sent it.")
                 }
                 Spacer()
-                Picker("", selection: $tab) {
+                Picker("", selection: Binding(get: { activeTab }, set: { tab = $0 })) {
                     ForEach(tabs, id: \.self) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
@@ -215,6 +248,8 @@ private struct MessagePane: View {
             })
         case .form:
             KeyValueList(pairs: (formFields ?? []).map { ($0.name, $0.value) })
+        case .events:
+            if let eventStream { EventStreamView(flow: eventStream, key: EventStreamModel.key(for: eventStream), model: events) }
         case .graphql:
             GraphQLOperationsView(operations: graphQL?.operations ?? [])
         case .body:
@@ -252,6 +287,8 @@ private struct MessagePane: View {
             return cookies.map { "\($0.name)=\($0.value)" }.joined(separator: "\n")
         case .form:
             return (formFields ?? []).map { "\($0.name): \($0.value)" }.joined(separator: "\n")
+        case .events:
+            return events.events.map(\.data).joined(separator: "\n")
         case .graphql:
             return (graphQL?.operations ?? []).map(GraphQLPresentation.copyText).joined(separator: "\n\n")
         case .body, .tree:

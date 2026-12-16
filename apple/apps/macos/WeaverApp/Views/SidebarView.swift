@@ -8,6 +8,7 @@ import InspectorKit
 struct SidebarView: View {
     @EnvironmentObject var controller: CaptureController
     @EnvironmentObject var marks: FlowMarks
+    @EnvironmentObject var saved: SavedRequests
     @ObservedObject var model: InspectorViewModel
 
     var body: some View {
@@ -22,6 +23,8 @@ struct SidebarView: View {
                 .tag(SidebarSelection.allTraffic)
             rowLabel("Marked", count: controller.flows.count { marks.isMarked($0.id) }, icon: "pin")
                 .tag(SidebarSelection.marked)
+            rowLabel("Saved", count: saved.requests.count, icon: "bookmark")
+                .tag(SidebarSelection.saved)
 
             Section("Apps") {
                 ForEach(apps) { item in

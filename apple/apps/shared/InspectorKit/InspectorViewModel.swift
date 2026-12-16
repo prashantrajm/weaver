@@ -39,6 +39,7 @@ public final class InspectorViewModel: ObservableObject {
         flows.filter { flow in
             switch sidebarSelection {
             case .allTraffic: break
+            case .saved: return false
             case .marked: if marks?.isMarked(flow.id) != true { return false }
             case .app(let name): if flow.appDisplayName != name { return false }
             case .domain(let host): if flow.host != host { return false }
@@ -112,6 +113,8 @@ public enum SidebarSelection: Hashable {
     case allTraffic
     /// Pinned, highlighted or with a note.
     case marked
+    /// Kept in `SavedRequests`, apart from the captured traffic.
+    case saved
     case app(String)
     case domain(String)
 }

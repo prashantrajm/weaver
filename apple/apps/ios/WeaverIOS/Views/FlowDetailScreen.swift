@@ -22,19 +22,30 @@ struct FlowDetailScreen: View {
     /// The flow whose request is open in the editor sheet.
     @State private var editing: Flow?
     @State private var editingNote: Flow?
+    @State private var saving: SavedRequestForm?
+    /// Shown instead of a captured flow.
+    private let saved: Flow?
 
     enum Side: String, CaseIterable { case request = "Request", response = "Response" }
 
     init(flowID: Flow.ID) {
         _currentID = State(initialValue: flowID)
+        saved = nil
     }
 
-    private var flow: Flow? { store.flows.first { $0.id == currentID } }
+    init(saved flow: Flow) {
+        _currentID = State(initialValue: flow.id)
+        saved = flow
+    }
+
+    private var flow: Flow? { isSaved ? saved : store.flows.first { $0.id == currentID } }
+    /// False once the screen moved on to a resend of the saved request.
+    private var isSaved: Bool { saved?.id == currentID }
 
     /// Requests on the same host, in list order (matching the domain screen,
     /// including its filters), for previous / next.
     private var siblings: [Flow.ID] {
-        guard let host = flow?.host else { return [] }
+        guard !isSaved, let host = flow?.host else { return [] }
         return marks.pinnedFirst(store.flows.filter { candidate in
             guard candidate.host == host else { return false }
             return inspector.passesFilters(candidate) || candidate.id == currentID
@@ -49,10 +60,13 @@ struct FlowDetailScreen: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                         OverviewHeader(flow: flow,
-                                       original: flow.replayOf.flatMap { id in store.flows.first { $0.id == id } },
+                                       original: flow.replayOf.flatMap { id in
+                                           saved?.id == id ? saved : store.flows.first { $0.id == id }
+                                       },
                                        showFlow: show,
-                                       resend: IOSCaptureStore.canReplay(flow) ? { resend(flow) } : nil,
-                                       edit: IOSCaptureStore.canReplay(flow) ? { editing = flow } : nil)
+                                       resend: flow.canResend ? { resend(flow) } : nil,
+                                       edit: flow.canResend ? { editing = flow } : nil,
+                                       stop: store.sender.isSending(flow) ? { store.sender.stop(flow) } : nil)
 
                         let note = marks[flow.id].note
                         if !note.isEmpty {
@@ -101,10 +115,12 @@ struct FlowDetailScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button("Previous Request", systemImage: "chevron.up") { step(-1) }
-                    .disabled((position ?? 0) == 0)
-                Button("Next Request", systemImage: "chevron.down") { step(1) }
-                    .disabled(position.map { $0 >= siblings.count - 1 } ?? true)
+                if !isSaved {
+                    Button("Previous Request", systemImage: "chevron.up") { step(-1) }
+                        .disabled((position ?? 0) == 0)
+                    Button("Next Request", systemImage: "chevron.down") { step(1) }
+                        .disabled(position.map { $0 >= siblings.count - 1 } ?? true)
+                }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 if let flow {
@@ -115,10 +131,14 @@ struct FlowDetailScreen: View {
                         ShareLink(item: flow.url.absoluteString) {
                             Label("Share URL", systemImage: "square.and.arrow.up")
                         }
-                        Section {
-                            FlowMarkMenuItems(flowID: flow.id) { editingNote = flow }
+                        if !isSaved {
+                            Button("Save Request…", systemImage: "bookmark") { saving = SavedRequestForm(saving: flow) }
+                                .disabled(!SavedRequests.canSave(flow))
+                            Section {
+                                FlowMarkMenuItems(flowID: flow.id) { editingNote = flow }
+                            }
                         }
-                        if IOSCaptureStore.canReplay(flow) {
+                        if flow.canResend {
                             Section {
                                 ReplayMenuItems(resend: { resend(flow) }, edit: { editing = flow })
                             }
@@ -138,6 +158,7 @@ struct FlowDetailScreen: View {
         .sheet(item: $editing) { flow in
             RequestEditorScreen(flow: flow) { sent in show(sent.id) }
         }
+        .sheet(item: $saving) { SavedRequestSheet(form: $0) }
         .sheet(item: $editingNote) { NoteEditorSheet(flow: $0) }
     }
 
@@ -177,6 +198,8 @@ private struct OverviewHeader: View {
     /// Nil when the flow can't be replayed (bypassed, pinned, WebSocket).
     let resend: (() -> Void)?
     let edit: (() -> Void)?
+    /// Set while Weaver is sending this request.
+    let stop: (() -> Void)?
     @State private var urlExpanded = false
 
     var body: some View {
@@ -239,12 +262,22 @@ private struct OverviewHeader: View {
                     .lineLimit(1)
             }
 
+            if let error = flow.error, !flow.bypassed, !flow.tlsInterceptionFailed {
+                Label(error, systemImage: "exclamationmark.circle")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+            }
+
             if flow.isReplay {
                 ReplayBanner(original: original, showFlow: showFlow)
             }
 
             if let resend, let edit {
                 HStack(spacing: 8) {
+                    if let stop {
+                        Button("Stop", systemImage: "stop.fill", role: .destructive, action: stop)
+                    }
                     Button("Resend", systemImage: "arrow.clockwise", action: resend)
                     Button("Edit and Resend", systemImage: "square.and.pencil", action: edit)
                     Spacer(minLength: 0)
@@ -324,6 +357,8 @@ private struct SideTabBar: View {
 
 /// The sections for one side of the exchange.
 private struct MessageSections: View {
+    /// Redraws this view when `flow` changes in place, which SwiftUI can't see.
+    @EnvironmentObject private var store: IOSCaptureStore
     let flow: Flow
     let isResponse: Bool
 
@@ -353,6 +388,9 @@ private struct MessageSections: View {
             }
             if isResponse, flow.graphQL != nil {
                 GraphQLErrorsSection(data: flow.displayResponseBody)
+            }
+            if isResponse, flow.isEventStream {
+                EventStreamSection(flow: flow, key: EventStreamModel.key(for: flow))
             }
             if isResponse, let status = flow.grpcStatus {
                 GRPCStatusSection(status: status)

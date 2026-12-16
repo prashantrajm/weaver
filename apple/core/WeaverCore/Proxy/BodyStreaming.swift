@@ -41,6 +41,7 @@ final class RequestBodyStream: NIOAsyncSequenceProducerDelegate, @unchecked Send
 
 /// Keeps a copy of a body for the inspector while it is relayed: with the
 /// event handler if it saves bodies itself, else in memory up to a limit.
+/// An event stream is shown while it arrives, since it may never end.
 final class BodyCopy: @unchecked Sendable {
     /// Relaying has no limit; only the copy does.
     static let limit = 50 * 1024 * 1024
@@ -59,6 +60,13 @@ final class BodyCopy: @unchecked Sendable {
 
     func add(_ chunk: ByteBuffer) async {
         if let events, await events.saveBody(chunk, part, of: flow) { return }
+        if isLive {
+            let room = Self.limit - flow.responseSize
+            guard room > 0 else { return }
+            flow.appendToResponseBody(chunk.readableBytesView.prefix(room))
+            events?.flowDidUpdate(flow)
+            return
+        }
         lock.withLock {
             let room = Self.limit - data.count
             if room > 0 { data.append(contentsOf: chunk.readableBytesView.prefix(room)) }
@@ -66,5 +74,7 @@ final class BodyCopy: @unchecked Sendable {
     }
 
     /// What was kept in memory.
-    var kept: Data? { lock.withLock { data.isEmpty ? nil : data } }
+    var kept: Data? { isLive ? flow.responseBody : lock.withLock { data.isEmpty ? nil : data } }
+
+    private var isLive: Bool { part == .response && flow.isEventStream }
 }

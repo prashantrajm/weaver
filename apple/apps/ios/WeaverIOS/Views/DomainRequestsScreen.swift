@@ -22,6 +22,7 @@ struct DomainRequestsScreen: View {
     /// The flow whose request is open in the editor sheet.
     @State private var editing: Flow?
     @State private var editingNote: Flow?
+    @State private var saving: SavedRequestForm?
     /// Bumped on each resend, for haptic feedback.
     @State private var resendCount = 0
 
@@ -40,10 +41,12 @@ struct DomainRequestsScreen: View {
                     .tint(.orange)
                 }
                 .contextMenu {
+                    Button("Save Request…", systemImage: "bookmark") { saving = SavedRequestForm(saving: flow) }
+                        .disabled(!SavedRequests.canSave(flow))
                     Section {
                         FlowMarkMenuItems(flowID: flow.id) { editingNote = flow }
                     }
-                    if IOSCaptureStore.canReplay(flow) {
+                    if flow.canResend {
                         Section {
                             ReplayMenuItems(resend: {
                                 if store.resend(flow) != nil { resendCount += 1 }
@@ -63,6 +66,7 @@ struct DomainRequestsScreen: View {
         .sheet(item: $editing) { flow in
             RequestEditorScreen(flow: flow)
         }
+        .sheet(item: $saving) { SavedRequestSheet(form: $0) }
         .sheet(item: $editingNote) { NoteEditorSheet(flow: $0) }
         .sensoryFeedback(.success, trigger: resendCount)
         .navigationTitle(title)
@@ -120,6 +124,7 @@ struct DomainRequestsScreen: View {
         switch selection {
         case .allTraffic: return "All Traffic"
         case .marked: return "Marked"
+        case .saved: return "Saved"
         case .app(let name): return name
         case .domain(let host): return host
         }
@@ -130,6 +135,7 @@ struct DomainRequestsScreen: View {
             switch selection {
             case .allTraffic: return true
             case .marked: return marks.isMarked(flow.id)
+            case .saved: return false
             case .app(let name): return flow.appDisplayName == name
             case .domain(let host): return flow.host == host
             }

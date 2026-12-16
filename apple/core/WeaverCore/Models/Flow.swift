@@ -29,6 +29,13 @@ public final class Flow: Identifiable, @unchecked Sendable {
         get { bodyLock.withLock { storedResponseBody } }
         set { bodyLock.withLock { storedResponseBody = newValue } }
     }
+    func appendToResponseBody(_ bytes: some Sequence<UInt8>) {
+        bodyLock.withLock {
+            if storedResponseBody == nil { storedResponseBody = Data() }
+            storedResponseBody?.append(contentsOf: bytes)
+        }
+    }
+
     /// Headers sent after the body. Only captured for gRPC, which reports the
     /// call's status there.
     public var responseTrailers: [HTTPHeader] = []
@@ -176,6 +183,9 @@ public final class Flow: Identifiable, @unchecked Sendable {
         return value
     }
 
+    /// The response is a stream of Server-Sent Events.
+    public var isEventStream: Bool { responseHeaders.isEventStream }
+
     /// The request is a gRPC or gRPC-Web call.
     public var isGRPC: Bool { GRPC.isGRPC(requestContentType) }
 
@@ -231,6 +241,7 @@ public final class Flow: Identifiable, @unchecked Sendable {
         if isWebSocket { return .websocket }
         if isGRPC { return .grpc }
         if graphQL != nil { return .graphql }
+        if isEventStream { return .eventStream }
         guard let ct = contentType?.lowercased() else {
             return isTLS ? .https : .http
         }
@@ -300,12 +311,20 @@ public struct HTTPHeader: Hashable, Sendable, Codable {
     }
 }
 
+extension [HTTPHeader] {
+    var isEventStream: Bool {
+        first { $0.name.lowercased() == "content-type" }?.value.split(separator: ";").first?
+            .trimmingCharacters(in: .whitespaces).lowercased() == "text/event-stream"
+    }
+}
+
 public enum FlowKind: String, CaseIterable, Sendable {
     case http = "HTTP"
     case https = "HTTPS"
     case websocket = "WebSocket"
     case graphql = "GraphQL"
     case grpc = "gRPC"
+    case eventStream = "SSE"
     case json = "JSON"
     case form = "Form"
     case xml = "XML"

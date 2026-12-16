@@ -42,9 +42,28 @@ public enum RequestReplayer {
         return HTTPClient(eventLoopGroupProvider: .singleton, configuration: config)
     }()
 
+    /// What is known about a reply before it ends.
+    public enum Progress: Sendable {
+        case head(Response)
+        /// The next piece of an event stream, which may never end.
+        case eventStreamData(Data)
+
+        public func apply(to flow: Flow) {
+            switch self {
+            case .head(let response):
+                response.apply(to: flow)
+                flow.completedAt = nil
+            case .eventStreamData(let data):
+                flow.appendToResponseBody(data)
+            }
+        }
+    }
+
     /// Sends `request` and waits for the whole reply. Never throws: transport
-    /// failures (DNS, TLS, timeout, cancellation) come back in `error`.
-    public static func send(_ request: ValidatedRequest, timeout: TimeAmount = .seconds(30)) async -> Response {
+    /// failures (DNS, TLS, timeout, cancellation) come back in `error`, with
+    /// whatever arrived before them.
+    public static func send(_ request: ValidatedRequest, timeout: TimeAmount = .seconds(30),
+                            onProgress: (@MainActor @Sendable (Progress) -> Void)? = nil) async -> Response {
         var outgoing = HTTPClientRequest(url: request.url.absoluteString)
         outgoing.method = HTTPMethod(rawValue: request.method)
         for header in request.headers {
@@ -54,26 +73,31 @@ public enum RequestReplayer {
             outgoing.body = .bytes(ByteBuffer(bytes: body))
         }
 
+        var result = Response(statusCode: nil, headers: [], body: nil, httpVersion: nil, error: nil, completedAt: Date())
+        var collected = Data()
         do {
             let response = try await client.execute(outgoing, timeout: timeout)
-            var collected = Data()
-            var truncated = false
+            result.statusCode = Int(response.status.code)
+            result.headers = response.headers.map { HTTPHeader(name: $0.name, value: $0.value) }
+            result.httpVersion = Self.versionLabel(response.version)
+            result.advertisesHTTP3 = HTTP3Policy.advertisesHTTP3(response.headers)
+            await onProgress?(.head(result))
+            let isLive = result.headers.isEventStream
             for try await chunk in response.body {
                 collected.append(contentsOf: chunk.readableBytesView)
-                if collected.count > Self.maxBodySize { truncated = true; break }
+                if isLive { await onProgress?(.eventStreamData(Data(chunk.readableBytesView))) }
+                if collected.count > Self.maxBodySize {
+                    result.error = "Response body over \(Self.maxBodySize / 1024 / 1024) MB; only the start was kept."
+                    break
+                }
             }
-            return Response(
-                statusCode: Int(response.status.code),
-                headers: response.headers.map { HTTPHeader(name: $0.name, value: $0.value) },
-                body: collected.isEmpty ? nil : collected,
-                httpVersion: Self.versionLabel(response.version),
-                error: truncated ? "Response body over \(Self.maxBodySize / 1024 / 1024) MB; only the start was kept." : nil,
-                advertisesHTTP3: HTTP3Policy.advertisesHTTP3(response.headers),
-                completedAt: Date())
+            try Task.checkCancellation()
         } catch {
-            return Response(statusCode: nil, headers: [], body: nil, httpVersion: nil,
-                            error: Self.describe(error), completedAt: Date())
+            result.error = Self.describe(error)
         }
+        result.body = collected.isEmpty ? nil : collected
+        result.completedAt = Date()
+        return result
     }
 
     static func versionLabel(_ version: HTTPVersion) -> String {
@@ -86,11 +110,11 @@ public enum RequestReplayer {
 
     /// A readable message for common transport errors.
     static func describe(_ error: Error) -> String {
-        if error is CancellationError { return "Cancelled." }
+        if error is CancellationError { return "Stopped." }
         if let error = error as? HTTPClientError {
             switch error {
             case .deadlineExceeded, .readTimeout, .connectTimeout: return "The request timed out."
-            case .cancelled: return "Cancelled."
+            case .cancelled: return "Stopped."
             case .remoteConnectionClosed: return "The server closed the connection."
             default: break
             }
