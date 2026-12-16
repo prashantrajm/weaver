@@ -26,6 +26,7 @@ final class TCPFlow: @unchecked Sendable {
     private var rcvNext: UInt32 = 0
     private var sndNext: UInt32 = 0
     private var record: TunnelCaptureRecord
+    private var lastActive = DispatchTime.now()
 
     private enum State { case idle, synReceived, established, closing, closed }
     private enum Upstream { case undecided, direct, mitm }
@@ -33,6 +34,7 @@ final class TCPFlow: @unchecked Sendable {
     private var upstreamReady = false       // NWConnection is .ready
     private var connectAcked = false        // MITM: CONNECT 200 consumed
     private var pendingUp = Data()          // client bytes queued until upstream is usable
+    private var unsent = 0                  // client bytes the upstream hasn't taken yet
     private var connectRespBuf = Data()     // MITM: accumulates the CONNECT response
 
     init(key: FlowKey, syn: TCPSegment, queue: DispatchQueue, mitmProxyPort: UInt16?,
@@ -58,6 +60,7 @@ final class TCPFlow: @unchecked Sendable {
     // MARK: - Inbound (from the tunnel / client)
 
     func handle(_ seg: TCPSegment) {
+        lastActive = .now()
         switch state {
         case .idle where seg.isSYN:
             rcvNext = seg.seq &+ 1
@@ -130,7 +133,7 @@ final class TCPFlow: @unchecked Sendable {
     private func sendUpstream(_ payload: Data) {
         let usable = (upstream == .direct && upstreamReady) || (upstream == .mitm && connectAcked)
         if usable {
-            conn?.send(content: payload, completion: .contentProcessed { _ in })
+            send(payload)
         } else {
             pendingUp.append(payload)
         }
@@ -152,7 +155,10 @@ final class TCPFlow: @unchecked Sendable {
 
     private func openConnection(host: String, port: UInt16) {
         guard let p = NWEndpoint.Port(rawValue: port) else { teardown(); return }
-        let c = NWConnection(host: NWEndpoint.Host(host), port: p, using: .tcp)
+        let parameters = NWParameters.tcp
+        // The tunnel sets a system proxy; this must not go back through it.
+        parameters.preferNoProxies = true
+        let c = NWConnection(host: NWEndpoint.Host(host), port: p, using: parameters)
         self.conn = c
         c.stateUpdateHandler = { [weak self] st in
             guard let self else { return }
@@ -183,9 +189,25 @@ final class TCPFlow: @unchecked Sendable {
 
     private func flushPending() {
         guard !pendingUp.isEmpty else { return }
-        conn?.send(content: pendingUp, completion: .contentProcessed { _ in })
+        send(pendingUp)
         pendingUp.removeAll()
     }
+
+    private func send(_ data: Data) {
+        unsent += data.count
+        conn?.send(content: data, completion: .contentProcessed { [weak self] _ in
+            guard let self else { return }
+            self.queue.async {
+                let before = self.window
+                self.unsent -= data.count
+                // Tell a client that had to wait that there is room again.
+                if before < 16_384, self.window >= 16_384, self.state == .established { self.sendFlags(0x10) }
+            }
+        })
+    }
+
+    /// Room advertised to the client: an upload can't outrun the upstream.
+    private var window: UInt16 { UInt16(max(0, 0xffff - unsent - pendingUp.count)) }
 
     // MARK: - Upstream → client
 
@@ -220,6 +242,7 @@ final class TCPFlow: @unchecked Sendable {
     }
 
     private func deliverDown(_ data: Data) {
+        lastActive = .now()
         record.bytesDown += data.count
         sendData(data)
         emit()
@@ -231,7 +254,7 @@ final class TCPFlow: @unchecked Sendable {
         writePacket(TCPSegment.buildPacket(
             source: key.dest, destination: key.source,
             sourcePort: key.destPort, destPort: key.sourcePort,
-            seq: sndNext, ack: rcvNext, flags: flags, window: 0xffff))
+            seq: sndNext, ack: rcvNext, flags: flags, window: window))
     }
 
     private func sendData(_ data: Data) {
@@ -242,7 +265,7 @@ final class TCPFlow: @unchecked Sendable {
             writePacket(TCPSegment.buildPacket(
                 source: key.dest, destination: key.source,
                 sourcePort: key.destPort, destPort: key.sourcePort,
-                seq: sndNext, ack: rcvNext, flags: 0x18, window: 0xffff, payload: chunk))
+                seq: sndNext, ack: rcvNext, flags: 0x18, window: window, payload: chunk))
             sndNext = sndNext &+ UInt32(chunk.count)
             offset += chunk.count
         }
@@ -290,4 +313,25 @@ final class TCPFlow: @unchecked Sendable {
     }
 
     func close() { teardown() }
+
+    /// Close the connection if it has been idle too long, or for `seconds`
+    /// when memory is short. Connections through the proxy are the proxy's
+    /// to close (it knows whether a request is in progress).
+    func closeIfIdle(after seconds: Double? = nil) {
+        let idle = Double(DispatchTime.now().uptimeNanoseconds - lastActive.uptimeNanoseconds) / 1e9
+        let limit: Double
+        switch (state, upstream) {
+        case (.closing, _): limit = 10                 // waiting for the other side's FIN
+        case (_, .mitm): limit = 900
+        case (_, .undecided): limit = 60
+        case (_, .direct):
+            // Other ports are mostly push and mail, which sit quiet for long.
+            let isWeb = key.destPort == 80 || key.destPort == 443
+            limit = isWeb ? min(120, seconds ?? 120) : 900
+        }
+        guard idle >= limit else { return }
+        sendFlags(0x11)   // FIN|ACK
+        sndNext = sndNext &+ 1
+        teardown()
+    }
 }

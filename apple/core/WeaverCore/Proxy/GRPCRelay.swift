@@ -229,6 +229,7 @@ final class GRPCExchange: @unchecked Sendable {
     private let flow: Flow
     private weak var events: ProxyEventHandler?
     private let loop: EventLoop
+    private let captureLimit: Int
 
     private var client: ChannelHandlerContext?
     /// Set while the upstream stream's handler is installed.
@@ -256,6 +257,7 @@ final class GRPCExchange: @unchecked Sendable {
         self.flow = flow
         self.events = events
         self.client = client
+        self.captureLimit = ClientConnections.connection(for: client.channel)?.limits.grpcBytes ?? GRPCRelay.captureLimit
         self.loop = client.eventLoop
     }
 
@@ -418,7 +420,7 @@ final class GRPCExchange: @unchecked Sendable {
 
     private func capture(_ data: IOData, in body: inout Data) {
         guard !isFinished, case .byteBuffer(let buffer) = data else { return }
-        let room = GRPCRelay.captureLimit - body.count
+        let room = captureLimit - body.count
         guard room > 0, buffer.readableBytes > 0 else { return }
         body.append(contentsOf: buffer.readableBytesView.prefix(room))
         scheduleUpdate()

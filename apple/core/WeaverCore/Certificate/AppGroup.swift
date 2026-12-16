@@ -22,4 +22,9 @@ public enum AppGroup {
         guard let identifier else { return nil }
         return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier)
     }
+
+    /// Where the extension saves captured requests (see `CaptureWriter`).
+    public static var captureURL: URL? {
+        containerURL?.appendingPathComponent("Capture", isDirectory: true)
+    }
 }

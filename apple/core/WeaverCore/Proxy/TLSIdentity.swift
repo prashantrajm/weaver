@@ -6,6 +6,14 @@ import X509
 /// TLS context we can present on the client-facing side of the MITM.
 enum TLSIdentity {
 
+    /// The context for intercepting `host`, reused between its connections.
+    static func serverContext(forHost host: String, ca: CertificateAuthority) throws -> NIOSSLContext {
+        if let cached = ca.serverContexts[host] { return cached }
+        let context = try serverContext(for: ca.leaf(forHost: host), caCertificate: ca.certificate)
+        ca.serverContexts[host] = context
+        return context
+    }
+
     static func serverContext(
         for leaf: CertificateAuthority.MintedLeaf,
         caCertificate: Certificate

@@ -13,8 +13,9 @@ import AsyncHTTPClient
 /// - **MITM** (`interceptedHost != nil`): runs *inside* the terminated TLS
 ///   session. Requests carry only a path, so we rebuild the absolute `https`
 ///   URL from the intercepted host.
-final class ProxyConnectionHandler: ChannelInboundHandler, RemovableChannelHandler {
+final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandler {
     typealias InboundIn = HTTPServerRequestPart
+    typealias OutboundIn = HTTPServerResponsePart
     typealias OutboundOut = HTTPServerResponsePart
 
     private let ca: CertificateAuthority
@@ -28,6 +29,12 @@ final class ProxyConnectionHandler: ChannelInboundHandler, RemovableChannelHandl
     // Per-request accumulation.
     private var requestHead: HTTPRequestHead?
     private var bodyBuffer: ByteBuffer?
+    /// Set once the body is too large to collect.
+    private var bodyStream: RequestBodyStream?
+    private var isReadingPaused = false
+    private var hasHeldRead = false
+    /// Requests in progress, stopped when the client leaves.
+    private var running: [UUID: Task<Void, Never>] = [:]
 
     init(ca: CertificateAuthority, events: ProxyEventHandler?, httpClient: HTTPClient,
          interceptedHost: String? = nil, interceptedPort: Int = 443,
@@ -51,9 +58,23 @@ final class ProxyConnectionHandler: ChannelInboundHandler, RemovableChannelHandl
             bodyBuffer = context.channel.allocator.buffer(capacity: 0)
 
         case .body(var chunk):
+            if let bodyStream {
+                bodyStream.add(chunk)
+                return
+            }
             bodyBuffer?.writeBuffer(&chunk)
+            if let head = requestHead, let soFar = bodyBuffer, soFar.readableBytes > RequestBodyStream.threshold {
+                bodyBuffer = nil
+                startStreaming(context: context, head: head, soFar: soFar)
+            }
 
         case .end:
+            if let bodyStream {
+                bodyStream.finish()
+                self.bodyStream = nil
+                requestHead = nil
+                return
+            }
             guard let head = requestHead else { return }
             if Self.isWebSocketUpgrade(head) {
                 startWebSocketInterception(context: context, head: head)
@@ -74,7 +95,7 @@ final class ProxyConnectionHandler: ChannelInboundHandler, RemovableChannelHandl
     private func startWebSocketInterception(context: ChannelHandlerContext, head: HTTPRequestHead) {
         let scheme = interceptedHost == nil ? "ws" : "wss"
         let (absoluteURLString, host) = Self.resolveURL(head: head, scheme: scheme,
-                                                        interceptedHost: interceptedHost)
+                                                        interceptedHost: interceptedHost, interceptedPort: interceptedPort)
         let port = interceptedHost == nil
             ? (head.headers.first(name: "host").flatMap { Self.splitAuthority($0, defaultPort: 80).1 } ?? 80)
             : interceptedPort
@@ -92,10 +113,41 @@ final class ProxyConnectionHandler: ChannelInboundHandler, RemovableChannelHandl
 
     // MARK: - Forwarding
 
-    private func forward(context: ChannelHandlerContext, head: HTTPRequestHead, body: ByteBuffer?) {
+    /// Start sending a request whose body is too large to collect first.
+    private func startStreaming(context: ChannelHandlerContext, head: HTTPRequestHead, soFar: ByteBuffer) {
+        let stream = RequestBodyStream(loop: context.eventLoop) { [weak self] reading in
+            self?.setReading(reading, context: context)
+        }
+        bodyStream = stream
+        stream.add(soFar)
+        forward(context: context, head: head, body: nil, stream: stream)
+    }
+
+    private func setReading(_ reading: Bool, context: ChannelHandlerContext) {
+        isReadingPaused = !reading
+        if reading, hasHeldRead {
+            hasHeldRead = false
+            context.read()
+        }
+    }
+
+    func read(context: ChannelHandlerContext) {
+        if isReadingPaused { hasHeldRead = true } else { context.read() }
+    }
+
+    func channelInactive(context: ChannelHandlerContext) {
+        bodyStream?.fail(ChannelError.eof)
+        bodyStream = nil
+        for task in running.values { task.cancel() }
+        running = [:]
+        context.fireChannelInactive()
+    }
+
+    private func forward(context: ChannelHandlerContext, head: HTTPRequestHead, body: ByteBuffer?,
+                         stream: RequestBodyStream? = nil) {
         let scheme = interceptedHost == nil ? "http" : "https"
         let (absoluteURLString, host) = Self.resolveURL(head: head, scheme: scheme,
-                                                        interceptedHost: interceptedHost)
+                                                        interceptedHost: interceptedHost, interceptedPort: interceptedPort)
         guard let url = URL(string: absoluteURLString) else {
             events?.proxyDidLog("Bad URL: \(absoluteURLString)")
             respondError(context: context, status: .badRequest)
@@ -122,98 +174,125 @@ final class ProxyConnectionHandler: ChannelInboundHandler, RemovableChannelHandl
         flow.httpVersion = httpVersionLabel
         events?.flowDidStart(flow)
 
-        var clientRequest: HTTPClientRequest
-        do {
-            clientRequest = HTTPClientRequest(url: absoluteURLString)
-        } catch {
-            finishWithError(context: context, flow: flow, error: error)
-            return
-        }
-        clientRequest.method = head.method
+        var request = HTTPClientRequest(url: absoluteURLString)
+        request.method = head.method
         for header in head.headers {
             let lower = header.name.lowercased()
             if lower == "proxy-connection" || lower == "connection" { continue }
-            clientRequest.headers.add(name: header.name, value: header.value)
+            request.headers.add(name: header.name, value: header.value)
         }
+        let requestCopy = BodyCopy(of: .request, flow: flow, events: events)
         if let bodyData {
-            clientRequest.body = .bytes(ByteBuffer(bytes: bodyData))
+            request.body = .bytes(ByteBuffer(bytes: bodyData))
+        } else if let stream {
+            let length = head.headers.first(name: "content-length").flatMap { Int64($0) }
+            let chunks = stream.body.map { chunk in
+                await requestCopy.add(chunk)
+                return chunk
+            }
+            request.body = .stream(chunks, length: length.map { .known($0) } ?? .unknown)
         }
 
         let channel = context.channel
+        let connection = ClientConnections.connection(for: channel)
+        connection?.requestStarted()
+        let exchange = Exchange(flow: flow, channel: channel, events: events)
         let httpClient = self.httpClient
-        let events = self.events
+        // The limit runs until the response starts. It covers waiting for a free
+        // connection and sending the body, so a large upload needs longer.
+        let timeout: TimeAmount = stream == nil ? .seconds(60) : .minutes(10)
 
-        channel.eventLoop.makeFutureWithTask {
-            try await Self.performUpstream(httpClient: httpClient, request: clientRequest)
-        }.whenComplete { result in
-            switch result {
-            case .success(let captured):
-                flow.statusCode = Int(captured.status.code)
-                // Keep the original headers for the inspector (transparency),
-                // even though we may strip h3 Alt-Svc from what the client gets.
-                flow.responseHeaders = captured.headers.map { HTTPHeader(name: $0.name, value: $0.value) }
-                flow.serverAdvertisedHTTP3 = HTTP3Policy.advertisesHTTP3(captured.headers)
-                flow.responseBody = captured.body.isEmpty ? nil : captured.body
-                flow.completedAt = Date()
-                events?.flowDidComplete(flow)
-                let outHeaders = HTTP3Policy.blockHTTP3.value
-                    ? HTTP3Policy.stripHTTP3AltSvc(captured.headers)
-                    : captured.headers
-                Self.writeResponse(channel: channel, status: captured.status,
-                                   headers: outHeaders, body: captured.body)
-            case .failure(let error):
-                self.finishWithError(context: nil, channel: channel, flow: flow, error: error)
+        let done = channel.eventLoop.makePromise(of: Void.self)
+        running[flow.id] = Task { [request] in
+            do {
+                let response = try await httpClient.execute(request, timeout: timeout)
+                try await exchange.relay(response)
+                done.succeed()
+            } catch {
+                done.fail(error)
             }
         }
-    }
-
-    private struct UpstreamResult {
-        let status: HTTPResponseStatus
-        let headers: HTTPHeaders
-        let body: Data
-    }
-
-    private static func performUpstream(httpClient: HTTPClient, request: HTTPClientRequest) async throws -> UpstreamResult {
-        let response = try await httpClient.execute(request, timeout: .seconds(30))
-        var collected = Data()
-        for try await chunk in response.body {
-            collected.append(contentsOf: chunk.readableBytesView)
-            if collected.count > 50 * 1024 * 1024 { break } // 50MB inspector cap
+        done.futureResult.whenComplete { result in
+            self.running[flow.id] = nil
+            connection?.requestEnded()
+            if stream != nil { flow.requestBody = requestCopy.kept }
+            exchange.finish(result)
         }
-        return UpstreamResult(status: response.status, headers: response.headers, body: collected)
     }
 
-    private static func writeResponse(channel: Channel, status: HTTPResponseStatus, headers: HTTPHeaders, body: Data) {
-        var outHeaders = headers
-        // We fully buffer, so replace chunked framing with an explicit length.
-        outHeaders.remove(name: "Transfer-Encoding")
-        outHeaders.replaceOrAdd(name: "Content-Length", value: String(body.count))
-        outHeaders.replaceOrAdd(name: "Connection", value: "keep-alive")
+    /// One response on its way to the client.
+    private final class Exchange: @unchecked Sendable {
+        private let flow: Flow
+        private let channel: Channel
+        private weak var events: ProxyEventHandler?
+        private let copy: BodyCopy
+        /// Only used on the channel's event loop.
+        private var sentHead = false
 
-        let head = HTTPResponseHead(version: .http1_1, status: status, headers: outHeaders)
-        channel.write(NIOAny(HTTPServerResponsePart.head(head)), promise: nil)
-        if !body.isEmpty {
-            var buffer = channel.allocator.buffer(capacity: body.count)
-            buffer.writeBytes(body)
-            channel.write(NIOAny(HTTPServerResponsePart.body(.byteBuffer(buffer))), promise: nil)
+        init(flow: Flow, channel: Channel, events: ProxyEventHandler?) {
+            self.flow = flow
+            self.channel = channel
+            self.events = events
+            copy = BodyCopy(of: .response, flow: flow, events: events)
         }
-        channel.writeAndFlush(NIOAny(HTTPServerResponsePart.end(nil)), promise: nil)
+
+        /// Pass the response on as it arrives. Each piece waits until the
+        /// client took the one before, so a slow client slows the server down
+        /// instead of filling memory.
+        func relay(_ response: HTTPClientResponse) async throws {
+            try await channel.eventLoop.submit { self.sendHead(response) }.get()
+            for try await chunk in response.body {
+                await copy.add(chunk)
+                try await channel.writeAndFlush(HTTPServerResponsePart.body(.byteBuffer(chunk)))
+            }
+            try await channel.writeAndFlush(HTTPServerResponsePart.end(nil))
+        }
+
+        private func sendHead(_ response: HTTPClientResponse) {
+            flow.statusCode = Int(response.status.code)
+            // Keep the original headers for the inspector (transparency),
+            // even though we may strip h3 Alt-Svc from what the client gets.
+            flow.responseHeaders = response.headers.map { HTTPHeader(name: $0.name, value: $0.value) }
+            flow.serverAdvertisedHTTP3 = HTTP3Policy.advertisesHTTP3(response.headers)
+            events?.flowDidUpdate(flow)
+
+            var headers = HTTP3Policy.blockHTTP3.value
+                ? HTTP3Policy.stripHTTP3AltSvc(response.headers) : response.headers
+            // The encoder adds chunked framing when there is no length.
+            headers.remove(name: "Transfer-Encoding")
+            headers.replaceOrAdd(name: "Connection", value: "keep-alive")
+            if flow.method == "HEAD", !headers.contains(name: "Content-Length") {
+                headers.add(name: "Content-Length", value: "0")
+            }
+            sentHead = true
+            channel.writeAndFlush(HTTPServerResponsePart.head(
+                HTTPResponseHead(version: .http1_1, status: response.status, headers: headers)), promise: nil)
+        }
+
+        func finish(_ result: Result<Void, Error>) {
+            flow.responseBody = copy.kept
+            flow.completedAt = Date()
+            if case .failure(let error) = result {
+                flow.error = sentHead
+                    ? "The response was cut off: \(error)" : String(describing: error)
+                if sentHead {
+                    // Too late for an error status; closing tells the client
+                    // that the body is incomplete.
+                    channel.close(promise: nil)
+                } else {
+                    let head = HTTPResponseHead(version: .http1_1, status: .badGateway, headers: ["Content-Length": "0"])
+                    channel.write(HTTPServerResponsePart.head(head), promise: nil)
+                    channel.writeAndFlush(HTTPServerResponsePart.end(nil), promise: nil)
+                }
+            }
+            events?.flowDidComplete(flow)
+        }
     }
 
     private func respondError(context: ChannelHandlerContext, status: HTTPResponseStatus) {
         let head = HTTPResponseHead(version: .http1_1, status: status)
         context.write(wrapOutboundOut(.head(head)), promise: nil)
         context.writeAndFlush(wrapOutboundOut(.end(nil)), promise: nil)
-    }
-
-    private func finishWithError(context: ChannelHandlerContext?, channel: Channel? = nil, flow: Flow, error: Error) {
-        flow.error = String(describing: error)
-        flow.completedAt = Date()
-        events?.flowDidComplete(flow)
-        let head = HTTPResponseHead(version: .http1_1, status: .badGateway)
-        let target = channel ?? context?.channel
-        target?.write(NIOAny(HTTPServerResponsePart.head(head)), promise: nil)
-        target?.writeAndFlush(NIOAny(HTTPServerResponsePart.end(nil)), promise: nil)
     }
 
     func errorCaught(context: ChannelHandlerContext, error: Error) {
@@ -231,7 +310,8 @@ final class ProxyConnectionHandler: ChannelInboundHandler, RemovableChannelHandl
         return (authority, defaultPort)
     }
 
-    static func resolveURL(head: HTTPRequestHead, scheme: String, interceptedHost: String?) -> (String, String) {
+    static func resolveURL(head: HTTPRequestHead, scheme: String, interceptedHost: String?,
+                           interceptedPort: Int = 443) -> (String, String) {
         // Plain proxy requests use an absolute-form URI already.
         if head.uri.lowercased().hasPrefix("http://") || head.uri.lowercased().hasPrefix("https://") {
             let host = URL(string: head.uri)?.host ?? (interceptedHost ?? "")
@@ -239,6 +319,8 @@ final class ProxyConnectionHandler: ChannelInboundHandler, RemovableChannelHandl
         }
         let host = interceptedHost ?? head.headers.first(name: "host") ?? ""
         let path = head.uri.hasPrefix("/") ? head.uri : "/\(head.uri)"
-        return ("\(scheme)://\(host)\(path)", host)
+        // A Host header already has its port.
+        let port = interceptedHost == nil || interceptedPort == 443 ? "" : ":\(interceptedPort)"
+        return ("\(scheme)://\(host)\(port)\(path)", host)
     }
 }

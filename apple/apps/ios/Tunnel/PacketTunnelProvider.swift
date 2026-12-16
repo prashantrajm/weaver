@@ -21,6 +21,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var stack: TunnelStack?
     private var mitm: MITMProxy?
     private var captureStore: SharedCaptureStore?
+    private var memoryGuard: MemoryGuard?
 
     private let settings = AppGroup.identifier.flatMap(SharedCaptureSettings.init(appGroup:))
     private let filter = HostFilter()
@@ -39,21 +40,25 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         // Route DNS through the tunnel too, so name lookups are relayed.
         settings.dnsSettings = NEDNSSettings(servers: ["8.8.8.8", "1.1.1.1"])
 
-        setTunnelNetworkSettings(settings) { [weak self] error in
+        Self.apply(self.settings, filter: filter, isRecording: isRecording)
+
+        // Start the in-extension MITM proxy; :443 connections are decrypted
+        // through it. If the CA hasn't been exported yet, it returns nil and
+        // 443 falls back to an encrypted relay (still captured, not decrypted).
+        let mitm = MITMProxy(filter: filter, isRecording: isRecording)
+        let mitmPort = mitm.start()
+        self.mitm = mitm
+        if let mitmPort { settings.proxySettings = Self.proxySettings(port: mitmPort) }
+
+        setTunnelNetworkSettings(settings) { [weak self, mitm] error in
             guard let self else { completionHandler(nil); return }
             if let error {
                 self.log.error("setTunnelNetworkSettings failed: \(error.localizedDescription)")
+                mitm.stop()
+                self.mitm = nil
                 completionHandler(error)
                 return
             }
-            Self.apply(self.settings, filter: self.filter, isRecording: self.isRecording)
-
-            // Start the in-extension MITM proxy; :443 connections are decrypted
-            // through it. If the CA hasn't been exported yet, it returns nil and
-            // 443 falls back to an encrypted relay (still captured, not decrypted).
-            let mitm = MITMProxy(filter: self.filter, isRecording: self.isRecording)
-            let mitmPort = mitm.start()
-            self.mitm = mitm
 
             let store = SharedCaptureStore(isRecording: self.isRecording)
             self.captureStore = store
@@ -64,10 +69,35 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 },
                 store: store,
                 mitmProxyPort: mitmPort)
+            self.memoryGuard = MemoryGuard { [weak stack = self.stack, weak mitm] seconds, isCritical in
+                mitm?.freeMemory(closingIdleAfter: seconds, clearingCaches: isCritical)
+                stack?.closeIdle(after: seconds)
+            }
             self.log.log("tunnel up — capturing IPv4 (MITM \(mitmPort != nil ? "on" : "off"))")
             self.readPackets()
             completionHandler(nil)
         }
+    }
+
+    /// Send HTTP(S) straight to the proxy. Apps that use the system's
+    /// networking connect to it directly, which saves rebuilding those
+    /// connections from packets; the rest still arrive through `TunnelStack`.
+    private static func proxySettings(port: UInt16) -> NEProxySettings {
+        let proxy = NEProxySettings()
+        let server = NEProxyServer(address: "127.0.0.1", port: Int(port))
+        proxy.httpEnabled = true
+        proxy.httpServer = server
+        proxy.httpsEnabled = true
+        proxy.httpsServer = server
+        proxy.matchDomains = [""]   // every domain
+        proxy.excludeSimpleHostnames = true
+        // Local devices, and system services that only accept Apple's own
+        // certificates.
+        proxy.exceptionList = [
+            "*.local", "169.254/16", "captive.apple.com", "*.push.apple.com", "*.ess.apple.com",
+            "*.push-apple.com.akadns.net", "gateway.icloud.com", "ocsp2.apple.com", "*.apple.com",
+        ]
+        return proxy
     }
 
     /// Load the app's capture settings into this process's live state.
@@ -109,7 +139,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     override func stopTunnel(with reason: NEProviderStopReason,
                              completionHandler: @escaping () -> Void) {
-        log.log("stopTunnel: \(String(describing: reason))")
+        log.log("stopTunnel: \(reason.rawValue)")
+        memoryGuard = nil
         observations.removeAll()
         stack?.shutdown()
         stack = nil

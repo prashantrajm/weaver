@@ -24,6 +24,8 @@ final class TunnelStack {
     private let mitmProxyPort: UInt16?
     private let log = Logger(subsystem: "com.weaver.ios.tunnel", category: "stack")
 
+    private var idleTimer: DispatchSourceTimer?
+
     private var tcp: [FlowKey: TCPFlow] = [:]
     private var udp: [FlowKey: UDPFlow] = [:]
 
@@ -31,6 +33,11 @@ final class TunnelStack {
         self.writePacket = writePacket
         self.store = store
         self.mitmProxyPort = mitmProxyPort
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 5, repeating: 5, leeway: .seconds(1))
+        timer.setEventHandler { [weak self] in self?.tcp.values.forEach { $0.closeIfIdle() } }
+        timer.resume()
+        idleTimer = timer
     }
 
     /// Called for each IP packet iOS hands us from the tunnel.
@@ -75,8 +82,14 @@ final class TunnelStack {
         }
     }
 
+    /// Close web connections idle for `seconds` (memory is short).
+    func closeIdle(after seconds: Double) {
+        queue.async { self.tcp.values.forEach { $0.closeIfIdle(after: seconds) } }
+    }
+
     func shutdown() {
         queue.async {
+            self.idleTimer?.cancel()
             self.tcp.values.forEach { $0.close() }
             self.udp.values.forEach { $0.close() }
             self.tcp.removeAll(); self.udp.removeAll()

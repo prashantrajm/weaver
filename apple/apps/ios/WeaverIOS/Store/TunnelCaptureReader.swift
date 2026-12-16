@@ -31,13 +31,16 @@ struct TunnelRecordID: Hashable {
 final class TunnelCaptureReader: ObservableObject {
     /// Connection-level records (all TCP/UDP, incl. non-HTTP).
     @Published private(set) var records: [TunnelCaptureRecord] = []
-    /// Decrypted HTTP(S) flows captured by the tunnel's MITM proxy.
-    @Published private(set) var flowRecords: [SharedFlowRecord] = []
+    /// HTTP(S) flows captured by the tunnel's MITM proxy, oldest first.
+    @Published private(set) var flows: [Flow] = []
+    /// Goes up with every change to `flows`.
+    @Published private(set) var flowsVersion = 0
 
+    private let reader = AppGroup.captureURL.map(CaptureReader.init(root:))
+    private var isReadingFlows = false
     private var timer: Timer?
     private var container: URL? { AppGroup.containerURL }
     private var capturesURL: URL? { container?.appendingPathComponent("captures.json") }
-    private var flowsURL: URL? { container?.appendingPathComponent("flows.json") }
 
     /// Poll the shared files while a view is showing capture data.
     func startPolling() {
@@ -59,21 +62,35 @@ final class TunnelCaptureReader: ObservableObject {
             let sorted = decoded.sorted { $0.startedAt > $1.startedAt }
             if sorted != records { records = sorted }
         }
-        if let url = flowsURL, let data = try? Data(contentsOf: url),
-           let decoded = try? JSONDecoder.tunnelISO.decode([SharedFlowRecord].self, from: data) {
-            if decoded != flowRecords { flowRecords = decoded }
+        guard let reader, !isReadingFlows else { return }
+        isReadingFlows = true
+        Task {
+            if let flows = await reader.poll() { show(flows) }
+            isReadingFlows = false
         }
+    }
+
+    private func show(_ flows: [Flow]) {
+        self.flows = flows
+        flowsVersion += 1
     }
 
     /// Clear the capture in both processes: the extension empties its
     /// in-memory stores (otherwise its next write would restore the old
     /// records), and the shared files are removed now.
     func clear() {
-        SharedCaptureSettings.post(SharedCaptureSettings.clearNotification)
         if let url = capturesURL { try? FileManager.default.removeItem(at: url) }
-        if let url = flowsURL { try? FileManager.default.removeItem(at: url) }
         records = []
-        flowRecords = []
+        show([])
+        let notify: @Sendable () -> Void = {
+            SharedCaptureSettings.post(SharedCaptureSettings.clearNotification)
+        }
+        guard let reader else { return notify() }
+        Task {
+            await reader.clear(notifyWriter: notify)
+            // A read that was already under way may have shown them again.
+            show(await reader.poll() ?? [])
+        }
     }
 }
 

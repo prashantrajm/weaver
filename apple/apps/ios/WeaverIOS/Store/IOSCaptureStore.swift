@@ -23,6 +23,7 @@ final class IOSCaptureStore: ObservableObject {
     private var proxyFlows: [Flow] = []      // in-app proxy / self-test
     private var tunnelFlows: [Flow] = []     // decrypted by the packet-tunnel MITM
     private var replayFlows: [Flow] = []     // sent from the request editor
+    private var hiddenTunnelFlows: Set<Flow.ID> = []   // cleared with their domain
 
     /// A saved session shown in place of live traffic, which keeps arriving
     /// behind it.
@@ -154,6 +155,7 @@ final class IOSCaptureStore: ObservableObject {
         marks.remove((proxyFlows + tunnelFlows + replayFlows).map(\.id))
         proxyFlows.removeAll()
         tunnelFlows.removeAll()
+        hiddenTunnelFlows.removeAll()
         replayFlows.removeAll()
         rebuildFlows()
     }
@@ -162,6 +164,8 @@ final class IOSCaptureStore: ObservableObject {
     func clearDomain(_ host: String) {
         marks.remove((proxyFlows + tunnelFlows + replayFlows).filter { $0.host == host }.map(\.id))
         proxyFlows.removeAll { $0.host == host }
+        // The extension still has these saved, so the next read brings them back.
+        hiddenTunnelFlows.formUnion(tunnelFlows.filter { $0.host == host }.map(\.id))
         tunnelFlows.removeAll { $0.host == host }
         replayFlows.removeAll { $0.host == host }
         rebuildFlows()
@@ -169,8 +173,8 @@ final class IOSCaptureStore: ObservableObject {
 
     /// Replace the tunnel-decrypted flows (polled from the App Group by the
     /// reader) and merge them with the in-app-proxy flows for display.
-    func setTunnelFlows(_ records: [SharedFlowRecord]) {
-        tunnelFlows = records.map { $0.toFlow() }
+    func setTunnelFlows(_ flows: [Flow]) {
+        tunnelFlows = hiddenTunnelFlows.isEmpty ? flows : flows.filter { !hiddenTunnelFlows.contains($0.id) }
         rebuildFlows()
     }
 
