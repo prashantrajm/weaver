@@ -14,10 +14,10 @@ struct GraphQLOperationsView: View {
                     if operations.count > 1 {
                         Text("Operation \(index + 1) of \(operations.count)")
                             .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.inkFaint)
                     }
                     GraphQLOperationView(operation: operation)
-                    if index < operations.count - 1 { Divider() }
+                    if index < operations.count - 1 { Hairline() }
                 }
             }
             .padding(10)
@@ -45,12 +45,12 @@ private struct GraphQLOperationView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     sectionTitle("Persisted query")
                     Text("The client sent only this hash; the server looks the document up.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                        .font(.system(size: 11)).foregroundStyle(.inkMuted)
                     Text(hash).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
                 }
             } else {
                 Text("No document in the request (a stored or persisted query).")
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                    .font(.system(size: 11)).foregroundStyle(.inkMuted)
             }
             if let variables = GraphQLPresentation.variablesText(operation) {
                 block("Variables", text: variables, language: .json)
@@ -62,7 +62,7 @@ private struct GraphQLOperationView: View {
     }
 
     private func sectionTitle(_ title: String) -> some View {
-        Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+        Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.inkMuted)
     }
 
     private func block(_ title: String, text: String, language: SyntaxLanguage) -> some View {
@@ -74,7 +74,7 @@ private struct GraphQLOperationView: View {
             HighlightedTextView(text: text, language: language)
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.08)))
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.inkMuted.opacity(0.08)))
         }
     }
 }
@@ -113,7 +113,7 @@ struct HighlightedTextView: View {
                     }
                 }
             } else {
-                Text(text).foregroundStyle(.secondary).lineLimit(8)
+                Text(text).foregroundStyle(.inkMuted).lineLimit(8)
             }
         }
         .font(.system(size: 11, design: .monospaced))
@@ -149,7 +149,7 @@ struct GraphQLErrorsBanner: View {
                             if !expanded {
                                 Text(GraphQLPresentation.errorLine(errors[0]))
                                     .lineLimit(1).truncationMode(.tail)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.inkMuted)
                             }
                             Spacer()
                             Image(systemName: expanded ? "chevron.up" : "chevron.down")
@@ -168,9 +168,9 @@ struct GraphQLErrorsBanner: View {
                     }
                 }
                 .font(.system(size: 11))
-                .foregroundStyle(.red)
+                .foregroundStyle(.danger)
                 .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(Color.red.opacity(0.08))
+                .background(Color.danger.opacity(0.08))
             }
         }
         .task(id: data) {

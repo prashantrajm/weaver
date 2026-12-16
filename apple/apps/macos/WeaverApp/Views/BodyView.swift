@@ -39,7 +39,7 @@ struct BodyView: View {
                 FindBar(query: $query, prompt: "Find in body",
                         status: matches.isEmpty ? "No matches" : "\(currentMatch + 1) of \(matches.count)",
                         canStep: !matches.isEmpty, step: step)
-                Divider()
+                Hairline()
                 if let rendered, rendered.key == key {
                     text(rendered.document)
                 } else {
@@ -121,13 +121,13 @@ private struct FindBar: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            Image(systemName: "magnifyingglass").foregroundStyle(.inkMuted)
             TextField(prompt, text: $query)
                 .textFieldStyle(.plain)
                 .onSubmit { step?(1) }
                 .onExitCommand { query = "" }
             if !query.isEmpty {
-                Text(status).foregroundStyle(.secondary).monospacedDigit().fixedSize()
+                Text(status).foregroundStyle(.inkMuted).monospacedDigit().fixedSize()
                 if let step {
                     Group {
                         Button("Previous Match", systemImage: "chevron.up") { step(-1) }.help("Previous match")
@@ -191,16 +191,16 @@ private struct JSONTreeList: View {
         VStack(spacing: 0) {
             FindBar(query: $model.searchText, prompt: "Find keys and values",
                     status: model.matchCount == 1 ? "1 match" : "\(model.matchCount) matches")
-            Divider()
+            Hairline()
             HStack(spacing: 8) {
                 Button("Expand All") { model.expandAll() }
                 Button("Collapse All") { model.collapseAll() }
                 Spacer()
             }
-            .controlSize(.small)
+            .buttonStyle(.pill)
             .disabled(model.isSearching)
             .padding(.horizontal, 10).padding(.vertical, 5)
-            Divider()
+            Hairline()
             // Vertical only: in a two-way scroll view a lazy stack is as narrow
             // as its first row, and every other row wraps to that.
             ScrollView {
@@ -236,14 +236,14 @@ private struct JSONTreeRowView: View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             Image(systemName: "chevron.right")
                 .font(.system(size: 8, weight: .bold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.inkMuted)
                 .rotationEffect(.degrees(row.isExpanded ? 90 : 0))
                 .opacity(row.isContainer ? 1 : 0)
                 .frame(width: 10)
             if let label = row.displayLabel {
                 Text(label)
-                    .foregroundStyle(row.isArrayElement ? Color.secondary : SyntaxTheme.key)
-                Text(":").foregroundStyle(.secondary)
+                    .foregroundStyle(row.isArrayElement ? Color.inkMuted : SyntaxTheme.key)
+                Text(":").foregroundStyle(.inkMuted)
             }
             Text(row.summary)
                 .foregroundStyle(SyntaxTheme.color(for: row.summaryKind))
@@ -274,7 +274,7 @@ struct ImagePreviewView: View {
                 }
                 Text(BodyPreview.imageCaption(data))
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.inkMuted)
                     .padding(.bottom, 6)
             }
         } else {

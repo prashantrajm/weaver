@@ -21,7 +21,7 @@ struct WebSocketInspectorView: View {
         VSplitView {
             VStack(spacing: 0) {
                 toolbar
-                Divider()
+                Hairline()
                 if flow.webSocketMessages.isEmpty {
                     EmptyPane(text: flow.completedAt == nil ? "Waiting for messages…" : "No messages")
                 } else if messages.isEmpty {
@@ -47,27 +47,22 @@ struct WebSocketInspectorView: View {
     private var toolbar: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
-                Text("Messages").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                Text("Messages").font(.system(size: 11, weight: .semibold)).foregroundStyle(.inkMuted)
                 Text(WebSocketPresentation.summary(flow))
-                    .font(.system(size: 10).monospacedDigit()).foregroundStyle(.tertiary)
+                    .font(.system(size: 10).monospacedDigit()).foregroundStyle(.inkFaint)
                     .lineLimit(1)
                 Spacer()
                 if flow.completedAt == nil {
                     Label("Live", systemImage: "dot.radiowaves.left.and.right")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.green)
+                        .foregroundStyle(.success)
                 }
             }
             HStack(spacing: 8) {
-                Picker("", selection: $direction) {
-                    ForEach(WebSocketDirectionFilter.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(maxWidth: 220)
+                TabStrip(options: WebSocketDirectionFilter.allCases, selection: $direction) { $0.rawValue }
                 TextField("Filter payloads", text: $query)
-                    .textFieldStyle(.roundedBorder)
-                    .controlSize(.small)
+                    .font(.system(size: 11))
+                    .fieldSurface()
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 5)
@@ -84,7 +79,7 @@ private struct MessageTable: View {
             TableColumn("Time") { message in
                 Text(WebSocketPresentation.offset(message, from: start))
                     .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.inkMuted)
                     .help(WebSocketPresentation.time(message.timestamp))
             }
             .width(min: 70, ideal: 80)
@@ -99,14 +94,14 @@ private struct MessageTable: View {
             TableColumn("Type") { message in
                 Text(message.kind.rawValue.uppercased())
                     .font(.system(size: 9, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.inkMuted)
             }
             .width(min: 44, ideal: 50)
 
             TableColumn("Size") { message in
                 Text(FlowPresentation.byteString(message.size))
                     .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.inkMuted)
             }
             .width(min: 50, ideal: 60)
 
@@ -115,7 +110,7 @@ private struct MessageTable: View {
                     if let label = WebSocketPresentation.graphQLLabel(message) {
                         Text(label)
                             .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(.purple)
+                            .foregroundStyle(.violet)
                             .lineLimit(1)
                             .layoutPriority(1)
                     }
@@ -126,6 +121,8 @@ private struct MessageTable: View {
             }
         }
         .tableStyle(.inset)
+        .scrollContentBackground(.hidden)
+        .alternatingRowBackgrounds(.disabled)
     }
 }
 
@@ -162,23 +159,18 @@ private struct WebSocketMessageDetail: View {
                     .font(.system(size: 11, weight: .semibold))
                 Text("\(message.kind.rawValue) · \(FlowPresentation.byteString(message.size)) · \(WebSocketPresentation.time(message.timestamp)) (\(WebSocketPresentation.offset(message, from: start)))")
                     .font(.system(size: 10).monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.inkMuted)
                     .lineLimit(1)
                 if message.isTruncated {
                     Text("first \(FlowPresentation.byteString(message.payload.count)) kept")
-                        .font(.system(size: 10)).foregroundStyle(.orange)
+                        .font(.system(size: 10)).foregroundStyle(.warning)
                 }
                 CopyButton(text: copyText, help: "Copy payload")
                 Spacer()
-                Picker("", selection: $tab) {
-                    ForEach(tabs, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(maxWidth: 260)
+                TabStrip(options: tabs, selection: $tab) { $0.rawValue }
             }
             .padding(.horizontal, 10).padding(.vertical, 5)
-            Divider()
+            Hairline()
             switch activeTab {
             case .body:
                 BodyView(data: message.displayPayload, contentType: contentType, raw: false)

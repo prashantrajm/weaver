@@ -14,14 +14,14 @@ struct AuthorizationPane: View {
                     Label(info.schemeName, systemImage: "key.fill").font(.system(size: 12, weight: .semibold))
                     if case .bearerJWT(let jwt) = info {
                         if let algorithm = jwt.algorithm {
-                            Text(algorithm).font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                            Text(algorithm).font(.system(size: 10, design: .monospaced)).foregroundStyle(.inkMuted)
                         }
                         if let expiry = jwt.expiresAt {
                             Text(AuthorizationDecoder.relativeExpiry(expiry))
                                 .font(.system(size: 10, weight: .semibold))
                                 .padding(.horizontal, 7).padding(.vertical, 2)
-                                .foregroundStyle(jwt.isExpired() ? .red : .green)
-                                .background((jwt.isExpired() ? Color.red : .green).opacity(0.15), in: .capsule)
+                                .foregroundStyle(jwt.isExpired() ? .danger : .success)
+                                .background((jwt.isExpired() ? Color.danger : .success).opacity(0.15), in: .capsule)
                         }
                     }
                 }
@@ -34,14 +34,14 @@ struct AuthorizationPane: View {
                     json("Payload", jwt.payload)
                     field("Token", jwt.token)
                     Text("Decoded, not verified: the signature can't be checked without the issuer's key.")
-                        .font(.system(size: 10)).foregroundStyle(.tertiary)
+                        .font(.system(size: 10)).foregroundStyle(.inkFaint)
                 case .bearer(let token):
                     field("Token", token)
                 case .basic(let username, let password):
                     field("Username", username)
                     HStack(alignment: .bottom) {
                         field("Password", revealPassword ? password : String(repeating: "•", count: min(password.count, 12)))
-                        Button(revealPassword ? "Hide" : "Show") { revealPassword.toggle() }.controlSize(.small)
+                        Button(revealPassword ? "Hide" : "Show") { revealPassword.toggle() }.buttonStyle(.pill)
                     }
                 case .other(_, let credentials):
                     field("Credentials", credentials)
@@ -56,7 +56,7 @@ struct AuthorizationPane: View {
     private func date(_ label: String, _ date: Date?) -> some View {
         if let date {
             HStack {
-                Text(label).foregroundStyle(.secondary).frame(width: 80, alignment: .leading)
+                Text(label).foregroundStyle(.inkMuted).frame(width: 80, alignment: .leading)
                 Text(date.formatted(date: .abbreviated, time: .standard)).monospacedDigit().textSelection(.enabled)
             }
             .font(.system(size: 11))
@@ -73,7 +73,7 @@ struct AuthorizationPane: View {
 
     private func titled(_ label: String, _ text: Text) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            Text(label).font(.system(size: 11, weight: .semibold)).foregroundStyle(.inkMuted)
             text.font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
         }
     }
