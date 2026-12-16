@@ -176,6 +176,12 @@ public final class Flow: Identifiable, @unchecked Sendable {
         return value
     }
 
+    /// The response is a stream of Server-Sent Events.
+    public var isEventStream: Bool {
+        contentType?.split(separator: ";").first?
+            .trimmingCharacters(in: .whitespaces).lowercased() == "text/event-stream"
+    }
+
     /// The request is a gRPC or gRPC-Web call.
     public var isGRPC: Bool { GRPC.isGRPC(requestContentType) }
 
@@ -231,6 +237,7 @@ public final class Flow: Identifiable, @unchecked Sendable {
         if isWebSocket { return .websocket }
         if isGRPC { return .grpc }
         if graphQL != nil { return .graphql }
+        if isEventStream { return .eventStream }
         guard let ct = contentType?.lowercased() else {
             return isTLS ? .https : .http
         }
@@ -306,6 +313,7 @@ public enum FlowKind: String, CaseIterable, Sendable {
     case websocket = "WebSocket"
     case graphql = "GraphQL"
     case grpc = "gRPC"
+    case eventStream = "SSE"
     case json = "JSON"
     case form = "Form"
     case xml = "XML"

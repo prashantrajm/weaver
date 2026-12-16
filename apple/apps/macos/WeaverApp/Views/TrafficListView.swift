@@ -6,7 +6,7 @@ import InspectorKit
 struct TypeFilterTabs: View {
     @Binding var selection: FlowKind?
 
-    private let kinds: [FlowKind] = [.http, .https, .websocket, .graphql, .grpc, .json, .form, .xml, .js, .css, .document, .media]
+    private let kinds: [FlowKind] = [.http, .https, .websocket, .graphql, .grpc, .eventStream, .json, .form, .xml, .js, .css, .document, .media]
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {

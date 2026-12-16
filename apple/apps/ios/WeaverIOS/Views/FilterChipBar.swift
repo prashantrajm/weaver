@@ -15,7 +15,7 @@ struct FilterChipBar: View {
     let flows: [Flow]
 
     private let kinds: [FlowKind] = [
-        .http, .https, .websocket, .graphql, .grpc, .json, .form, .xml, .js, .css, .document, .media,
+        .http, .https, .websocket, .graphql, .grpc, .eventStream, .json, .form, .xml, .js, .css, .document, .media,
     ]
 
     var body: some View {
