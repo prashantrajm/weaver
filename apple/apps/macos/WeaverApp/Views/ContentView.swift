@@ -62,6 +62,15 @@ struct ContentView: View {
             model.sidebarSelection = .allTraffic
             model.selectedFlowID = nil
         }
+        .onChange(of: controller.lastSent) { _, id in
+            guard let id else { return }
+            if !model.filtered(controller.flows, marks: marks).contains(where: { $0.id == id }) {
+                model.sidebarSelection = .allTraffic
+                model.clearFilters()
+            }
+            model.selectedFlowID = id
+        }
+        .sheet(item: $controller.editor) { RequestEditorView(editor: $0) }
         .alert("Session", isPresented: Binding(get: { controller.sessionError != nil },
                                                set: { if !$0 { controller.sessionError = nil } })) {
             Button("OK") {}

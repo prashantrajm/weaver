@@ -5,6 +5,7 @@ import InspectorKit
 /// Split Request | Response detail pane with Header/Query/Body/Raw tabs and
 /// content-aware pretty-printing (M1.3).
 struct DetailPaneView: View {
+    @EnvironmentObject var controller: CaptureController
     let flow: Flow?
 
     var body: some View {
@@ -97,6 +98,22 @@ struct DetailPaneView: View {
             }
             if let error = flow.error {
                 Text(error).font(.caption).foregroundStyle(.red).lineLimit(1)
+            }
+            if controller.sender.isSending(flow) {
+                Button("Stop", systemImage: "stop.fill") { controller.sender.stop(flow) }
+                    .controlSize(.small)
+            }
+            if flow.canResend {
+                Menu {
+                    Button("Edit and Resend…") { controller.edit(flow) }
+                } label: {
+                    Label("Resend", systemImage: "arrow.clockwise").font(.system(size: 11))
+                } primaryAction: {
+                    controller.resend(flow)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("Send this request again")
             }
             if !flow.bypassed {
                 CopyAsMenu(flow: flow)

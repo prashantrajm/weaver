@@ -27,6 +27,8 @@ struct WeaverApp: App {
         .windowStyle(.titleBar)
         .commands {
             CommandGroup(replacing: .newItem) {
+                Button("New Request…", action: controller.compose)
+                    .keyboardShortcut("n")
                 Button("Open Session or HAR…", action: controller.openSessionPanel)
                     .keyboardShortcut("o")
             }

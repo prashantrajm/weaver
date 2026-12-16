@@ -16,6 +16,11 @@ final class CaptureController: ObservableObject {
     @Published private(set) var session: CaptureSession?
     @Published var sessionError: String?
     let marks = FlowMarks()
+    /// The request open in the editor.
+    @Published var editor: RequestEditorViewModel?
+    /// The request Weaver sent last, for the list to select.
+    @Published private(set) var lastSent: Flow.ID?
+    private(set) lazy var sender = RequestSender { [weak self] in self?.objectWillChange.send() }
 
     @Published private(set) var isRunning = false
     @Published private(set) var statusMessage = "Not running"
@@ -178,6 +183,7 @@ final class CaptureController: ObservableObject {
 
     private func removeLive(where matches: (Flow) -> Bool) {
         guard session == nil else { return }
+        liveFlows.filter(matches).forEach(sender.stop)
         marks.remove(liveFlows.filter(matches).map(\.id))
         liveFlows.removeAll(where: matches)
     }
@@ -210,7 +216,8 @@ final class CaptureController: ObservableObject {
     func closeSession() {
         guard let session else { return }
         self.session = nil
-        marks.remove(session.flows.map(\.id))
+        // Requests sent from the session stay in the live list, with their marks.
+        marks.remove(Set(session.flows.map(\.id)).subtracting(liveFlows.map(\.id)))
     }
 
     func saveSessionPanel() {
@@ -227,6 +234,24 @@ final class CaptureController: ObservableObject {
             if case .failure(let error) = result { sessionError = error.localizedDescription }
         }
     }
+
+    // MARK: - Sending requests
+
+    /// Sent requests are listed even while recording is paused.
+    func send(_ request: ValidatedRequest) {
+        let flow = sender.send(request)
+        liveFlows.append(flow)
+        session?.flows.append(flow)
+        lastSent = flow.id
+    }
+
+    func resend(_ flow: Flow) {
+        guard flow.canResend, let request = try? RequestDraft(flow: flow).validated() else { return }
+        send(request)
+    }
+
+    func compose() { editor = .compose() }
+    func edit(_ flow: Flow) { editor = RequestEditorViewModel(flow: flow) }
 
     // MARK: - Bypass list
 
