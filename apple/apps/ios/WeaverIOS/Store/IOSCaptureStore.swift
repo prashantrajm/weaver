@@ -33,6 +33,7 @@ final class IOSCaptureStore: ObservableObject {
     @Published var sessionError: String?
     /// Saved on disk: the tunnel's requests outlive this process.
     let marks = FlowMarks(fileURL: URL.applicationSupportDirectory.appending(path: "marks.json"))
+    let saved = SavedRequests(directory: URL.applicationSupportDirectory.appending(path: "Saved Requests"))
 
     @Published private(set) var isRunning = false
     @Published private(set) var statusMessage = "Not running"

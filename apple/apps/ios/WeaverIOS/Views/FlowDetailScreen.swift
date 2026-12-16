@@ -22,19 +22,30 @@ struct FlowDetailScreen: View {
     /// The flow whose request is open in the editor sheet.
     @State private var editing: Flow?
     @State private var editingNote: Flow?
+    @State private var saving: SavedRequestForm?
+    /// Shown instead of a captured flow.
+    private let saved: Flow?
 
     enum Side: String, CaseIterable { case request = "Request", response = "Response" }
 
     init(flowID: Flow.ID) {
         _currentID = State(initialValue: flowID)
+        saved = nil
     }
 
-    private var flow: Flow? { store.flows.first { $0.id == currentID } }
+    init(saved flow: Flow) {
+        _currentID = State(initialValue: flow.id)
+        saved = flow
+    }
+
+    private var flow: Flow? { isSaved ? saved : store.flows.first { $0.id == currentID } }
+    /// False once the screen moved on to a resend of the saved request.
+    private var isSaved: Bool { saved?.id == currentID }
 
     /// Requests on the same host, in list order (matching the domain screen,
     /// including its filters), for previous / next.
     private var siblings: [Flow.ID] {
-        guard let host = flow?.host else { return [] }
+        guard !isSaved, let host = flow?.host else { return [] }
         return marks.pinnedFirst(store.flows.filter { candidate in
             guard candidate.host == host else { return false }
             return inspector.passesFilters(candidate) || candidate.id == currentID
@@ -49,7 +60,9 @@ struct FlowDetailScreen: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                         OverviewHeader(flow: flow,
-                                       original: flow.replayOf.flatMap { id in store.flows.first { $0.id == id } },
+                                       original: flow.replayOf.flatMap { id in
+                                           saved?.id == id ? saved : store.flows.first { $0.id == id }
+                                       },
                                        showFlow: show,
                                        resend: flow.canResend ? { resend(flow) } : nil,
                                        edit: flow.canResend ? { editing = flow } : nil,
@@ -102,10 +115,12 @@ struct FlowDetailScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button("Previous Request", systemImage: "chevron.up") { step(-1) }
-                    .disabled((position ?? 0) == 0)
-                Button("Next Request", systemImage: "chevron.down") { step(1) }
-                    .disabled(position.map { $0 >= siblings.count - 1 } ?? true)
+                if !isSaved {
+                    Button("Previous Request", systemImage: "chevron.up") { step(-1) }
+                        .disabled((position ?? 0) == 0)
+                    Button("Next Request", systemImage: "chevron.down") { step(1) }
+                        .disabled(position.map { $0 >= siblings.count - 1 } ?? true)
+                }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 if let flow {
@@ -116,8 +131,12 @@ struct FlowDetailScreen: View {
                         ShareLink(item: flow.url.absoluteString) {
                             Label("Share URL", systemImage: "square.and.arrow.up")
                         }
-                        Section {
-                            FlowMarkMenuItems(flowID: flow.id) { editingNote = flow }
+                        if !isSaved {
+                            Button("Save Request…", systemImage: "bookmark") { saving = SavedRequestForm(saving: flow) }
+                                .disabled(!SavedRequests.canSave(flow))
+                            Section {
+                                FlowMarkMenuItems(flowID: flow.id) { editingNote = flow }
+                            }
                         }
                         if flow.canResend {
                             Section {
@@ -139,6 +158,7 @@ struct FlowDetailScreen: View {
         .sheet(item: $editing) { flow in
             RequestEditorScreen(flow: flow) { sent in show(sent.id) }
         }
+        .sheet(item: $saving) { SavedRequestSheet(form: $0) }
         .sheet(item: $editingNote) { NoteEditorSheet(flow: $0) }
     }
 

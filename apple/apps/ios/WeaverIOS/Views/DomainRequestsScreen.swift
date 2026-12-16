@@ -22,6 +22,7 @@ struct DomainRequestsScreen: View {
     /// The flow whose request is open in the editor sheet.
     @State private var editing: Flow?
     @State private var editingNote: Flow?
+    @State private var saving: SavedRequestForm?
     /// Bumped on each resend, for haptic feedback.
     @State private var resendCount = 0
 
@@ -40,6 +41,8 @@ struct DomainRequestsScreen: View {
                     .tint(.orange)
                 }
                 .contextMenu {
+                    Button("Save Request…", systemImage: "bookmark") { saving = SavedRequestForm(saving: flow) }
+                        .disabled(!SavedRequests.canSave(flow))
                     Section {
                         FlowMarkMenuItems(flowID: flow.id) { editingNote = flow }
                     }
@@ -63,6 +66,7 @@ struct DomainRequestsScreen: View {
         .sheet(item: $editing) { flow in
             RequestEditorScreen(flow: flow)
         }
+        .sheet(item: $saving) { SavedRequestSheet(form: $0) }
         .sheet(item: $editingNote) { NoteEditorSheet(flow: $0) }
         .sensoryFeedback(.success, trigger: resendCount)
         .navigationTitle(title)
