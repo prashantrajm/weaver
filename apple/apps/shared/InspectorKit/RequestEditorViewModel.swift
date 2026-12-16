@@ -7,7 +7,7 @@ import WeaverCore
 /// checks, what changed). Sending belongs to the session store, which turns
 /// `validatedRequest()` into a new replay flow. Shared by both Apple apps.
 @MainActor
-public final class RequestEditorViewModel: ObservableObject {
+public final class RequestEditorViewModel: ObservableObject, Identifiable {
     @Published public var draft: RequestDraft
     /// The draft as first opened, for "Reset" and change tracking.
     public let original: RequestDraft
@@ -21,17 +21,29 @@ public final class RequestEditorViewModel: ObservableObject {
         self.init(draft: RequestDraft(flow: flow))
     }
 
+    /// An empty request, to write from scratch.
+    public static func compose() -> RequestEditorViewModel {
+        RequestEditorViewModel(draft: RequestDraft())
+    }
+
     // MARK: - State
 
+    public var isNew: Bool { original.sourceFlowID == nil }
+    public var title: String { isNew ? "New Request" : "Edit Request" }
+
     public var isModified: Bool { draft != original }
-    public var validationError: RequestDraft.ValidationError? { draft.validationError }
+    public var validationError: RequestDraft.ValidationError? { draft.withScheme().validationError }
+    /// The error to show: an empty new request isn't a mistake yet.
+    public var visibleError: RequestDraft.ValidationError? {
+        isNew && draft.url.trimmingCharacters(in: .whitespaces).isEmpty ? nil : validationError
+    }
     public var canSend: Bool { validationError == nil }
 
     public func reset() { draft = original }
 
     /// The request to send, or nil (with `validationError` set) when it can't.
     public func validatedRequest() -> ValidatedRequest? {
-        try? draft.validated()
+        try? draft.withScheme().validated()
     }
 
     // MARK: - Method

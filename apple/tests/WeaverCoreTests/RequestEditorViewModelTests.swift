@@ -21,6 +21,38 @@ final class RequestEditorViewModelTests: XCTestCase {
         XCTAssertFalse(vm.isModified)
     }
 
+    func testComposing() throws {
+        let vm = RequestEditorViewModel.compose()
+        XCTAssertTrue(vm.isNew)
+        XCTAssertFalse(vm.canSend)
+        XCTAssertNil(vm.visibleError)
+
+        vm.draft.method = "POST"
+        vm.draft.url = "api.example.com/items"
+        vm.addQueryItem()
+        vm.setQueryName("q", at: 0)
+        vm.setQueryValue("1", at: 0)
+        vm.bodyText = "{}"
+        let request = try XCTUnwrap(vm.validatedRequest())
+        XCTAssertEqual(request.url.absoluteString, "https://api.example.com/items?q=1")
+        XCTAssertEqual(request.method, "POST")
+        XCTAssertEqual(request.body, Data("{}".utf8))
+        XCTAssertNil(request.sourceFlowID)
+
+        vm.draft.url = "ftp://example.com"
+        XCTAssertEqual(vm.visibleError, .unsupportedScheme("ftp"))
+    }
+
+    func testSchemeIsAddedWhenMissing() {
+        let expected = [
+            "example.com": "https://example.com", " example.com:8443/a ": "https://example.com:8443/a",
+            "localhost:3000/x": "http://localhost:3000/x", "127.0.0.1": "http://127.0.0.1",
+            "[::1]:80": "http://[::1]:80", "localhost.example.com": "https://localhost.example.com",
+            "http://example.com": "http://example.com", "": "",
+        ]
+        for (typed, url) in expected { XCTAssertEqual(RequestDraft.addingScheme(to: typed), url) }
+    }
+
     func testChangeSummary() {
         let vm = model()
         vm.draft.url = "https://example.com/other"
