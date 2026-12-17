@@ -56,6 +56,8 @@ public final class MapLocalStore: ObservableObject {
 
     public func fileURL(for rule: MapLocalRule) -> URL { mapLocal.fileURL(for: rule) }
 
+    public func fileURL(forFile file: String) -> URL { fileURL(for: MapLocalRule(url: "", file: file)) }
+
     public func isOwned(_ rule: MapLocalRule) -> Bool { Self.isOwned(rule.file) }
 
     public func contents(of rule: MapLocalRule) -> Data? { try? Data(contentsOf: fileURL(for: rule)) }
@@ -131,5 +133,14 @@ public final class MapLocalStore: ObservableObject {
         if name.isEmpty { name = "response" }
         let ext = MapLocal.fileExtension(forContentType: flow.contentType)
         return name.lowercased().hasSuffix(".\(ext)") ? name : "\(name).\(ext)"
+    }
+}
+
+extension Flow {
+    /// A finished HTTP exchange whose response can be saved as a file.
+    /// gRPC is left out: its status travels in trailers a file can't carry.
+    public var canMapLocal: Bool {
+        !bypassed && !blocked && !tlsInterceptionFailed && !isWebSocket && !isGRPC
+            && completedAt != nil && statusCode != nil
     }
 }
