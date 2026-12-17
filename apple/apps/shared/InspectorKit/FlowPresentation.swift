@@ -100,6 +100,14 @@ public enum FlowPresentation {
         date.formatted(date: .omitted, time: .standard)
     }
 
+    /// A request target split before its query, so rows can show the whole
+    /// endpoint and quieten the query string. The query keeps its `?`.
+    public static func pathAndQuery(_ target: String) -> (path: String, query: String?) {
+        let target = target.isEmpty ? "/" : target
+        guard let mark = target.firstIndex(of: "?") else { return (target, nil) }
+        return (String(target[..<mark]), String(target[mark...]))
+    }
+
     /// Full timestamp with the date, for the detail card (e.g. "Jul 19, 4:30:45 PM").
     public static func timestamp(_ date: Date) -> String {
         date.formatted(.dateTime.month().day().hour().minute().second())

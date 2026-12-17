@@ -61,27 +61,24 @@ struct TrafficListView: View {
 
             TableColumn("URL") { flow in
                 let mark = marks[flow.id]
-                HStack(spacing: 6) {
-                    if !flow.isTLS {
-                        Image(systemName: "lock.open").font(.system(size: 10)).foregroundStyle(.inkFaint)
-                            .help("Sent without encryption")
-                    }
-                    Text(flow.host).foregroundStyle(.inkMuted).layoutPriority(1)
-                    if let graphQL = flow.graphQL {
-                        Text(graphQL.title)
-                            .fontWeight(.medium)
-                            .foregroundStyle(GraphQLPresentation.kindColor(graphQL.operations.first?.kind))
-                    } else {
-                        Text(flow.path).foregroundStyle(.ink)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        if !flow.isTLS {
+                            Image(systemName: "lock.open").font(.system(size: 10)).foregroundStyle(.inkFaint)
+                                .help("Sent without encryption")
+                        }
+                        endpoint(flow)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     if !mark.note.isEmpty {
                         Label(mark.note, systemImage: "note.text")
                             .font(.system(size: 11)).foregroundStyle(.inkFaint)
+                            .lineLimit(1)
                             .help(mark.note)
                     }
                 }
                 .font(.system(size: 12.5))
-                .lineLimit(1).truncationMode(.middle)
+                .padding(.vertical, 3)
                 .frame(minHeight: 22)
                 .help(flow.url.absoluteString)
                 .padding(.horizontal, mark.highlight == nil ? 0 : 6)
@@ -161,6 +158,20 @@ struct TrafficListView: View {
             }
         }
         .sheet(item: $editingNote) { NoteEditorView(flow: $0) }
+    }
+
+    /// Host then the whole path, wrapped rather than cut, with the query quietened.
+    private func endpoint(_ flow: Flow) -> Text {
+        let host = Text(verbatim: flow.host).foregroundStyle(.inkMuted)
+        if let graphQL = flow.graphQL {
+            let title = Text(graphQL.title).fontWeight(.medium)
+                .foregroundStyle(GraphQLPresentation.kindColor(graphQL.operations.first?.kind))
+            return Text("\(host) \(title)")
+        }
+        let parts = FlowPresentation.pathAndQuery(flow.path)
+        let path = Text(verbatim: parts.path).foregroundStyle(.ink)
+        guard let query = parts.query else { return Text("\(host)\(path)") }
+        return Text("\(host)\(path)\(Text(verbatim: query).foregroundStyle(.inkMuted))")
     }
 
     private func statusHelp(_ flow: Flow) -> String {
