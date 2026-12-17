@@ -100,8 +100,16 @@ public final class Breakpoints: @unchecked Sendable {
     private var waiting: [UUID: (hit: BreakpointHit, resume: CheckedContinuation<BreakpointDecision, Never>)] = [:]
     private var order: [UUID] = []
     private var observer: (@Sendable ([BreakpointHit]) -> Void)?
+    private var storedBodyCap = 32 * 1024 * 1024
 
     public init() {}
+
+    /// The largest body held for editing. A larger request is sent on without
+    /// stopping; a larger response fails.
+    public var bodyCap: Int {
+        get { lock.withLock { storedBodyCap } }
+        set { lock.withLock { storedBodyCap = newValue } }
+    }
 
     public var rules: [BreakpointRule] { lock.withLock { storedRules } }
 
@@ -167,10 +175,14 @@ struct BreakpointDropped: Error, CustomStringConvertible {
     var description: String { "Dropped at a breakpoint." }
 }
 
-extension Breakpoints {
-    /// The largest response body held for editing.
-    static let responseBodyCap = 32 * 1024 * 1024
+struct BreakpointTooLarge: Error, CustomStringConvertible {
+    let cap: Int
+    var description: String {
+        "The response is larger than \(ByteCountFormatter.string(fromByteCount: Int64(cap), countStyle: .file)), too large to hold at a breakpoint."
+    }
+}
 
+extension Breakpoints {
     /// Hold `request` for the user, then return it as edited.
     func pause(_ request: HTTPClientRequest, body: Data?, flow: Flow,
                events: ProxyEventHandler?) async throws -> (HTTPClientRequest, PausedRequest) {
@@ -194,7 +206,12 @@ extension Breakpoints {
     /// read whole first.
     func pause(_ response: HTTPClientResponse, request: PausedRequest, flow: Flow,
                events: ProxyEventHandler?) async throws -> HTTPClientResponse {
-        let raw = Data(buffer: try await response.body.collect(upTo: Self.responseBodyCap))
+        let raw: Data
+        do {
+            raw = Data(buffer: try await response.body.collect(upTo: bodyCap))
+        } catch is NIOTooManyBytesError {
+            throw BreakpointTooLarge(cap: bodyCap)
+        }
         var headers = response.headers.map { HTTPHeader(name: $0.name, value: $0.value) }
         var body: Data? = raw.isEmpty ? nil : raw
         let encoding = ContentDecoding.header(headers)

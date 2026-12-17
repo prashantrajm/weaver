@@ -140,6 +140,23 @@ final class BreakpointTests: XCTestCase {
         XCTAssertEqual(origin.requests.value, 0)
     }
 
+    func testOversizedBodiesAreNotHeld() async throws {
+        let origin = try await EchoOrigin.start()
+        addTeardownBlock { try? await origin.close() }
+        let filter = HostFilter()
+        filter.breakpoints.bodyCap = 4
+        filter.breakpoints.replace(with: [BreakpointRule(url: "127.0.0.1:\(origin.port)/*",
+                                                         pausesRequest: true, pausesResponse: true)])
+        let (proxyPort, recorder) = try startProxy(filter: filter)
+        let response = try await send(.POST, "http://127.0.0.1:\(origin.port)/a", body: "longer than four",
+                                      via: proxyPort)
+        XCTAssertEqual(response.head.status, .badGateway)
+        let flow = try await recorder.firstCompleted()
+        XCTAssertFalse(flow.breakpointEdited)
+        XCTAssertTrue(flow.error?.contains("too large to hold at a breakpoint") == true, flow.error ?? "")
+        XCTAssertEqual(origin.requests.value, 1, "the request went on without stopping")
+    }
+
     // MARK: - Helpers
 
     private func startProxy(filter: HostFilter) throws -> (Int, Recorder) {
@@ -281,5 +298,46 @@ private final class EchoOrigin: @unchecked Sendable {
                 context.writeAndFlush(wrapOutboundOut(.end(nil)), promise: nil)
             }
         }
+    }
+}
+
+final class SharedBreakpointsTests: XCTestCase {
+
+    func testSettingsCarryRules() {
+        let suite = "weaver.tests.\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let settings = SharedCaptureSettings(defaults: UserDefaults(suiteName: suite)!)
+        XCTAssertEqual(settings.breakpointRules, [])
+        let rule = BreakpointRule(method: "POST", url: "example.com/*", pausesResponse: true)
+        settings.breakpointRules = [rule]
+        let filter = HostFilter()
+        SharedCaptureSettings(defaults: UserDefaults(suiteName: suite)!).apply(to: filter)
+        XCTAssertEqual(filter.breakpoints.rules, [rule])
+    }
+
+    func testPausesAndAnswersCrossTheFiles() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("weaver-bp-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let tunnel = SharedBreakpoints(directory: directory)
+        let app = SharedBreakpoints(directory: directory)
+        let breakpoints = Breakpoints()
+        let queue = DispatchQueue(label: "test.breakpoints")
+        let observation = tunnel.serve(breakpoints, queue: queue)
+        XCTAssertNotNil(observation)
+
+        let hit = BreakpointHit(flowID: UUID(), stage: .request,
+                                request: PausedRequest(method: "GET", url: "http://a.test/", headers: [], body: nil))
+        let task = Task { await breakpoints.pause(hit) }
+        for _ in 0..<100 where app.paused().isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(app.paused(), [hit])
+
+        var edited = hit
+        edited.request.url = "http://b.test/"
+        try app.decide(hit.id, .resume(edited))
+        let decision = await task.value
+        XCTAssertEqual(decision, .resume(edited))
+        for _ in 0..<100 where !app.paused().isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(app.paused(), [])
+        withExtendedLifetime(observation) {}
     }
 }

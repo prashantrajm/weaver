@@ -91,7 +91,8 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
                 return
             }
             bodyBuffer?.writeBuffer(&chunk)
-            if breakRule?.pausesRequest == true { return }
+            if breakRule?.pausesRequest == true, let breakpoints,
+               (bodyBuffer?.readableBytes ?? 0) <= breakpoints.bodyCap { return }
             if let head = requestHead, let soFar = bodyBuffer, soFar.readableBytes > RequestBodyStream.threshold {
                 bodyBuffer = nil
                 startStreaming(context: context, head: head, soFar: soFar)
@@ -295,7 +296,8 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
                 var request = request
                 var sent = PausedRequest(method: request.method.rawValue, url: request.url,
                                          headers: requestHeaders, body: bodyData)
-                if let breakpoints, breakRule?.pausesRequest == true, stream == nil {
+                if let breakpoints, breakRule?.pausesRequest == true, stream == nil,
+                   (bodyData?.count ?? 0) <= breakpoints.bodyCap {
                     (request, sent) = try await breakpoints.pause(request, body: bodyData, flow: flow, events: events)
                 }
                 var response = if let localRule, let mapLocal {

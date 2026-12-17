@@ -32,4 +32,9 @@ public enum AppGroup {
     public static var mapLocalURL: URL? {
         containerURL?.appendingPathComponent("Map Local", isDirectory: true)
     }
+
+    /// Pauses the extension holds at breakpoints, and the app's answers.
+    public static var breakpointsURL: URL? {
+        containerURL?.appendingPathComponent("Breakpoints", isDirectory: true)
+    }
 }
