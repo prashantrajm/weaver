@@ -63,6 +63,9 @@ public final class Flow: Identifiable, @unchecked Sendable {
     /// The host is on the bypass list, so it was tunnelled through without
     /// decryption (the app's own TLS is left intact). See BlindTunnel.
     public var bypassed: Bool = false
+    /// The host is on the block list: the proxy refused it and nothing was
+    /// sent on.
+    public var blocked: Bool = false
     /// Sent by Weaver itself from the request editor (see `RequestDraft`),
     /// not captured from an app.
     public var isReplay: Bool = false

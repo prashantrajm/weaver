@@ -42,8 +42,13 @@ struct SettingsScreen: View {
                         link(.setupGuide, "Setup Guide", icon: "book")
                         link(.certificates, "Certificates", icon: "checkmark.seal", value: trustValue,
                              valueColor: store.trustStatus == .installedNotTrusted ? .warning : .inkMuted)
-                        link(.bypassList, "Bypass List", icon: "arrow.triangle.branch",
+                        link(.hostList(.bypass), "Bypass List", icon: "arrow.triangle.branch",
                              value: store.bypassList.isEmpty ? nil : "\(store.bypassList.count)")
+                        link(.hostList(.block), "Block List", icon: "nosign",
+                             value: store.blockList.isEmpty ? nil : "\(store.blockList.count)")
+                        link(.hostList(.allow), "Allow List", icon: "checkmark.circle",
+                             value: store.allowList.isEmpty ? nil : "Only \(store.allowList.count)",
+                             valueColor: store.allowList.isEmpty ? .inkMuted : .warning)
                         link(.wifiProxy, "Wi-Fi Proxy", icon: "wifi", value: store.isRunning ? "On" : "Off")
                         if store.flows.isEmpty {
                             PanelRow("Export Session as HAR", icon: "square.and.arrow.up", subtitle: "Capture some traffic first")
@@ -252,18 +257,20 @@ struct WiFiProxyScreen: View {
     }
 }
 
-/// Bypass-list editor. Same rule shape as the macOS `BypassEditor`.
-struct BypassListScreen: View {
+/// Editor for one host list: bypass, block or allow.
+struct HostListScreen: View {
+    let list: IOSCaptureStore.RuleList
     @EnvironmentObject var store: IOSCaptureStore
-    @State private var newBypass = ""
+    @State private var newPattern = ""
 
-    private var canAdd: Bool { !newBypass.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var canAdd: Bool { !newPattern.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
+        let patterns = store.entries(in: list)
         ScrollView {
             VStack(spacing: 22) {
                 HStack(spacing: 8) {
-                    TextField("", text: $newBypass, prompt: Text("host or *.example.com").foregroundStyle(.inkFaint))
+                    TextField("", text: $newPattern, prompt: Text("host or *.example.com").foregroundStyle(.inkFaint))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
@@ -272,18 +279,18 @@ struct BypassListScreen: View {
                         .padding(.horizontal, 16)
                         .frame(minHeight: 46)
                         .background(.raised, in: .capsule)
-                        .accessibilityLabel("Host to bypass")
+                        .accessibilityLabel("Host to add")
                     RoundButton("Add", systemImage: "plus", isOn: canAdd, action: add)
                         .disabled(!canAdd)
                 }
-                if !store.bypassList.isEmpty {
-                    Panel("Tunnelled without decryption") {
-                        ForEach(store.bypassList, id: \.self) { pattern in
+                if !patterns.isEmpty {
+                    Panel(panelTitle) {
+                        ForEach(patterns, id: \.self) { pattern in
                             HStack {
                                 Text(pattern).font(.footnote.monospaced()).foregroundStyle(.ink)
                                 Spacer()
                                 Button("Remove \(pattern)", systemImage: "xmark") {
-                                    withAnimation(.snappy) { store.removeBypass(pattern) }
+                                    withAnimation(.snappy) { store.remove(pattern, from: list) }
                                 }
                                 .labelStyle(.iconOnly)
                                 .font(.footnote.weight(.medium)).foregroundStyle(.inkFaint)
@@ -296,7 +303,7 @@ struct BypassListScreen: View {
                         }
                     }
                 }
-                Text("Pinned or noisy hosts you want passed through untouched. Their own TLS stays intact and no plaintext is captured.")
+                Text(explanation)
                     .font(.footnote).foregroundStyle(.inkMuted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
@@ -304,13 +311,40 @@ struct BypassListScreen: View {
             .padding(16)
         }
         .scrollDismissesKeyboard(.interactively)
-        .screen("Bypass List")
+        .screen(title)
+    }
+
+    private var title: String {
+        switch list {
+        case .bypass: "Bypass List"
+        case .block: "Block List"
+        case .allow: "Allow List"
+        }
+    }
+
+    private var panelTitle: String {
+        switch list {
+        case .bypass: "Tunnelled without decryption"
+        case .block: "Refused"
+        case .allow: "Captured"
+        }
+    }
+
+    private var explanation: String {
+        switch list {
+        case .bypass:
+            "Pinned or noisy hosts you want passed through untouched. Their own TLS stays intact and no plaintext is captured."
+        case .block:
+            "Requests to these hosts are refused, so they never leave the device. Ones that use the system proxy show in Traffic, marked Blocked."
+        case .allow:
+            "When this list isn't empty, only these hosts are captured. Everything else passes through untouched and isn't listed. iOS doesn't say which app opened a connection, so apps can't be listed here."
+        }
     }
 
     private func add() {
         guard canAdd else { return }
-        withAnimation(.snappy) { store.addBypass(newBypass) }
-        newBypass = ""
+        withAnimation(.snappy) { store.add(newPattern, to: list) }
+        newPattern = ""
     }
 }
 #endif

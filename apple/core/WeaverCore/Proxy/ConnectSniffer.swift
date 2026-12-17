@@ -25,19 +25,25 @@ final class ConnectSniffer: ChannelInboundHandler, RemovableChannelHandler {
     private weak var events: ProxyEventHandler?
     private let httpClient: HTTPClient
     private let filter: HostFilter?
+    /// Names the app behind a local connection, which an allow list of apps
+    /// needs before it can route anything.
+    private let client: ConnectionEventTagger?
 
     private var buffer: ByteBuffer?
     private var handled = false
+    private var isWaitingForClient = false
 
-    init(ca: CertificateAuthority, events: ProxyEventHandler?, httpClient: HTTPClient, filter: HostFilter?) {
+    init(ca: CertificateAuthority, events: ProxyEventHandler?, httpClient: HTTPClient, filter: HostFilter?,
+         client: ConnectionEventTagger? = nil) {
         self.ca = ca
         self.events = events
         self.httpClient = httpClient
         self.filter = filter
+        self.client = client
     }
 
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
-        guard !handled else {
+        guard !handled || isWaitingForClient else {
             context.fireChannelRead(data)
             return
         }
@@ -46,6 +52,7 @@ final class ConnectSniffer: ChannelInboundHandler, RemovableChannelHandler {
             buffer = context.channel.allocator.buffer(capacity: incoming.readableBytes)
         }
         buffer!.writeBuffer(&incoming)
+        guard !handled else { return }   // held until the client is known
 
         guard let bytes = buffer!.getBytes(at: buffer!.readerIndex, length: buffer!.readableBytes),
               let headerEnd = Self.indexAfterDoubleCRLF(bytes) else {
@@ -54,28 +61,53 @@ final class ConnectSniffer: ChannelInboundHandler, RemovableChannelHandler {
         }
         handled = true
 
+        guard filter?.needsClientProcess == true, let client else {
+            route(context: context, headerEnd: headerEnd, app: nil)
+            return
+        }
+        isWaitingForClient = true
+        let loop = context.eventLoop
+        let bound = NIOLoopBound((self, context), eventLoop: loop)
+        client.whenResolved { app in
+            loop.execute {
+                let (sniffer, context) = bound.value
+                sniffer.isWaitingForClient = false
+                guard context.channel.isActive else { return }
+                sniffer.route(context: context, headerEnd: headerEnd, app: app)
+            }
+        }
+    }
+
+    private func route(context: ChannelHandlerContext, headerEnd: Int, app: ClientProcess?) {
+        let bytes = buffer.flatMap { $0.getBytes(at: $0.readerIndex, length: $0.readableBytes) } ?? []
         let requestLine = Self.firstLine(bytes)
         if requestLine.uppercased().hasPrefix("CONNECT ") {
-            let authority = requestLine.split(separator: " ").count >= 2
-                ? String(requestLine.split(separator: " ")[1]) : ""
+            let parts = requestLine.split(separator: " ")
+            let authority = parts.count >= 2 ? String(parts[1]) : ""
             let leftover = headerEnd < bytes.count ? Array(bytes[headerEnd...]) : []
-            handleConnect(context: context, authority: authority, leftover: leftover)
+            handleConnect(context: context, authority: authority, leftover: leftover, app: app)
         } else {
-            handlePlainHTTP(context: context)
+            handlePlainHTTP(context: context, app: app)
         }
     }
 
     // MARK: - CONNECT
 
-    private func handleConnect(context: ChannelHandlerContext, authority: String, leftover: [UInt8]) {
+    private func handleConnect(context: ChannelHandlerContext, authority: String, leftover: [UInt8],
+                               app: ClientProcess?) {
         let (host, port) = ProxyConnectionHandler.splitAuthority(authority, defaultPort: 443)
+        let isSkipped = filter?.shouldSkip(host, app: app) == true
+
+        if filter?.shouldBlock(host) == true {
+            refuse(context: context, host: host, port: port, events: isSkipped ? nil : events)
+            return
+        }
 
         // Raw 200 so nothing re-frames it; the tunnel is now transparent.
         var ok = context.channel.allocator.buffer(capacity: 40)
         ok.writeString("HTTP/1.1 200 Connection Established\r\n\r\n")
         context.writeAndFlush(wrapOutboundOut(ok), promise: nil)
 
-        let isSkipped = filter?.shouldSkip(host) == true
         if isSkipped || filter?.shouldBypass(host) == true {
             let seed: ByteBuffer? = leftover.isEmpty ? nil : context.channel.allocator.buffer(bytes: leftover)
             let channel = context.channel
@@ -119,9 +151,28 @@ final class ConnectSniffer: ChannelInboundHandler, RemovableChannelHandler {
         }
     }
 
+    /// Answer a CONNECT to a blocked host with 403 and close, leaving a record
+    /// of the attempt.
+    private func refuse(context: ChannelHandlerContext, host: String, port: Int, events: ProxyEventHandler?) {
+        let flow = Flow(
+            method: "CONNECT",
+            url: URL(string: "https://\(host)\(port == 443 ? "" : ":\(port)")/") ?? URL(string: "https://\(host)/")!,
+            scheme: "https", host: host, path: "/", isTLS: true)
+        flow.blocked = true
+        flow.statusCode = 403
+        flow.error = "Blocked (host is on the block list)."
+        events?.flowDidStart(flow)
+        flow.completedAt = Date()
+        events?.flowDidComplete(flow)
+
+        var refusal = context.channel.allocator.buffer(capacity: 80)
+        refusal.writeString("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        context.writeAndFlush(wrapOutboundOut(refusal)).whenComplete { _ in context.close(promise: nil) }
+    }
+
     // MARK: - Plain HTTP
 
-    private func handlePlainHTTP(context: ChannelHandlerContext) {
+    private func handlePlainHTTP(context: ChannelHandlerContext, app: ClientProcess?) {
         do {
             let sync = context.pipeline.syncOperations
             try sync.addHandler(
@@ -130,7 +181,8 @@ final class ConnectSniffer: ChannelInboundHandler, RemovableChannelHandler {
             )
             try sync.addHandler(HTTPResponseEncoder(), name: "http-encoder")
             try sync.addHandler(
-                ProxyConnectionHandler(ca: ca, events: events, httpClient: httpClient, filter: filter),
+                ProxyConnectionHandler(ca: ca, events: events, httpClient: httpClient, filter: filter,
+                                       clientProcess: app),
                 name: "proxy-handler"
             )
             // Replay everything we buffered so the HTTP pipeline parses it.

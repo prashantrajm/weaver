@@ -68,6 +68,9 @@ struct SidebarView: View {
                 if model.sidebarSelection == .app(item.name) { model.sidebarSelection = .allTraffic }
             }
             .disabled(controller.session != nil)
+            if item.bundlePath != nil {
+                Button("Capture Only \(item.name)") { controller.add(item.name, to: .allowApps) }
+            }
         }
     }
 
@@ -86,6 +89,8 @@ struct SidebarView: View {
             }
             .disabled(controller.session != nil)
             Button("Bypass \(item.name)") { controller.addBypass(item.name) }
+            Button("Block \(item.name)") { controller.add(item.name, to: .block) }
+            Button("Capture Only \(item.name)") { controller.add(item.name, to: .allow) }
         }
     }
 

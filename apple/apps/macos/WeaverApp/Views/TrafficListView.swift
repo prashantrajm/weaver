@@ -155,6 +155,8 @@ struct TrafficListView: View {
                 if let wildcard = FlowPresentation.parentWildcard(of: flow.host) {
                     Button("Bypass \(wildcard)") { controller.addBypass(wildcard) }
                 }
+                Button("Block \(flow.host)") { controller.add(flow.host, to: .block) }
+                Button("Capture Only \(flow.host)") { controller.add(flow.host, to: .allow) }
             }
         }
         .sheet(item: $editingNote) { NoteEditorView(flow: $0) }
@@ -176,6 +178,7 @@ struct TrafficListView: View {
 
     private func statusHelp(_ flow: Flow) -> String {
         if flow.bypassed { return "Tunnelled without decryption (host on bypass list)" }
+        if flow.blocked { return "Refused (host on block list)" }
         if flow.tlsInterceptionFailed { return "Client rejected our certificate — likely pinning or CA not trusted on the device" }
         if let status = GRPCPresentation.failure(flow) { return status.message ?? "gRPC status \(status.code)" }
         return flow.error ?? ""

@@ -21,8 +21,8 @@ public struct FlowFilter: Equatable, Sendable {
             case .clientError: return flow.statusCode.map { $0 / 100 == 4 } ?? false
             case .serverError: return flow.statusCode.map { $0 / 100 == 5 } ?? false
             case .failed:
-                // A bypassed flow carries its explanation in `error`.
-                return (flow.error != nil && !flow.bypassed) || flow.tlsInterceptionFailed
+                // Bypassed and blocked flows carry their explanation in `error`.
+                return (flow.error != nil && !flow.bypassed && !flow.blocked) || flow.tlsInterceptionFailed
                     || GRPCPresentation.failure(flow) != nil
             }
         }

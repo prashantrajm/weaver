@@ -19,6 +19,8 @@ public final class SharedCaptureSettings: @unchecked Sendable {
 
     private enum Key {
         static let bypass = "capture.bypassPatterns"
+        static let block = "capture.blockPatterns"
+        static let allow = "capture.allowPatterns"
         static let blockHTTP3 = "capture.blockHTTP3"
         static let skipApple = "capture.skipAppleServices"
         static let recording = "capture.isRecording"
@@ -43,6 +45,18 @@ public final class SharedCaptureSettings: @unchecked Sendable {
         set { defaults.set(newValue, forKey: Key.bypass) }
     }
 
+    /// Hosts refused outright. Empty by default.
+    public var blockPatterns: [String] {
+        get { defaults.stringArray(forKey: Key.block) ?? [] }
+        set { defaults.set(newValue, forKey: Key.block) }
+    }
+
+    /// When not empty, the only hosts captured. Empty by default.
+    public var allowPatterns: [String] {
+        get { defaults.stringArray(forKey: Key.allow) ?? [] }
+        set { defaults.set(newValue, forKey: Key.allow) }
+    }
+
     /// Strip h3 `Alt-Svc` so clients stay on TCP. On by default, matching
     /// `HTTP3Policy.blockHTTP3`.
     public var blockHTTP3: Bool {
@@ -65,6 +79,8 @@ public final class SharedCaptureSettings: @unchecked Sendable {
     /// Push the stored values into the live proxy state of this process.
     public func apply(to filter: HostFilter) {
         filter.replaceBypass(with: bypassPatterns)
+        filter.replaceBlock(with: blockPatterns)
+        filter.replaceAllow(hosts: allowPatterns)
         filter.skipsAppleServices = skipAppleServices
         HTTP3Policy.blockHTTP3.value = blockHTTP3
     }

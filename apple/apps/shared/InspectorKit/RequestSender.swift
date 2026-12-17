@@ -35,5 +35,5 @@ public final class RequestSender {
 extension Flow {
     /// Bypassed, undecrypted and WebSocket flows have no request to repeat.
     /// gRPC would lose its status: the replayer doesn't receive trailers.
-    public var canResend: Bool { !bypassed && !tlsInterceptionFailed && !isWebSocket && !isGRPC }
+    public var canResend: Bool { !bypassed && !blocked && !tlsInterceptionFailed && !isWebSocket && !isGRPC }
 }

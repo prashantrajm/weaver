@@ -4,7 +4,8 @@ import InspectorKit
 
 /// Screens that can be opened from anywhere, the dock's menu included.
 enum Route: Hashable {
-    case certificates, setupGuide, bypassList, wifiProxy
+    case certificates, setupGuide, wifiProxy
+    case hostList(IOSCaptureStore.RuleList)
 }
 
 /// Which section is showing and what is pushed in each.
@@ -66,7 +67,7 @@ extension View {
             switch route {
             case .certificates: CertificateScreen()
             case .setupGuide: SetupGuideScreen()
-            case .bypassList: BypassListScreen()
+            case .hostList(let list): HostListScreen(list: list)
             case .wifiProxy: WiFiProxyScreen()
             }
         }

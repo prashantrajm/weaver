@@ -58,10 +58,14 @@ final class IOSCaptureStore: ObservableObject {
         }
     }
 
-    // Hosts to tunnel without decryption (pinned/noisy). Shared with the
-    // in-app proxy here and with the tunnel extension via the App Group.
+    /// Host rules, shared with the in-app proxy here and with the tunnel
+    /// extension via the App Group.
     let hostFilter = HostFilter()
     @Published private(set) var bypassList: [String] = []
+    @Published private(set) var blockList: [String] = []
+    @Published private(set) var allowList: [String] = []
+
+    enum RuleList { case bypass, block, allow }
 
     /// Settings store shared with the tunnel extension (nil without the
     /// App Group entitlement, e.g. in SwiftUI previews).
@@ -77,6 +81,8 @@ final class IOSCaptureStore: ObservableObject {
             settings.apply(to: hostFilter)
         }
         bypassList = hostFilter.bypassPatterns
+        blockList = hostFilter.blockPatterns
+        allowList = hostFilter.allowPatterns
     }
 
     /// Result of the last on-device self-test (real request through the proxy).
@@ -258,23 +264,42 @@ final class IOSCaptureStore: ObservableObject {
         return replay(request)
     }
 
-    // MARK: - Bypass list
+    // MARK: - Host rules
 
-    func addBypass(_ pattern: String) {
-        let p = pattern.trimmingCharacters(in: .whitespaces)
-        guard !p.isEmpty else { return }
-        hostFilter.addBypass(p)
-        bypassListDidChange()
+    func addBypass(_ pattern: String) { add(pattern, to: .bypass) }
+    func removeBypass(_ pattern: String) { remove(pattern, from: .bypass) }
+
+    func entries(in list: RuleList) -> [String] {
+        switch list {
+        case .bypass: bypassList
+        case .block: blockList
+        case .allow: allowList
+        }
     }
 
-    func removeBypass(_ pattern: String) {
-        hostFilter.removeBypass(pattern)
-        bypassListDidChange()
+    func add(_ pattern: String, to list: RuleList) {
+        set(HostFilter.normalize(entries(in: list) + [pattern]), for: list)
     }
 
-    private func bypassListDidChange() {
-        bypassList = hostFilter.bypassPatterns
-        sharedSettings?.bypassPatterns = bypassList
+    func remove(_ pattern: String, from list: RuleList) {
+        set(entries(in: list).filter { $0 != pattern }, for: list)
+    }
+
+    private func set(_ patterns: [String], for list: RuleList) {
+        switch list {
+        case .bypass:
+            hostFilter.replaceBypass(with: patterns)
+            bypassList = patterns
+            sharedSettings?.bypassPatterns = patterns
+        case .block:
+            hostFilter.replaceBlock(with: patterns)
+            blockList = patterns
+            sharedSettings?.blockPatterns = patterns
+        case .allow:
+            hostFilter.replaceAllow(hosts: patterns)
+            allowList = patterns
+            sharedSettings?.allowPatterns = patterns
+        }
         publishSettings()
     }
 
