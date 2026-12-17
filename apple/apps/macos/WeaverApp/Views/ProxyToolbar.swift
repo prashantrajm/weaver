@@ -11,7 +11,7 @@ struct ProxyToolbar: View {
     let visibleCount: Int
     let totalCount: Int
 
-    @State private var showBypass = false
+    @State private var showRules = false
     @State private var isExporting = false
     @FocusState private var isSearchFocused: Bool
 
@@ -37,11 +37,14 @@ struct ProxyToolbar: View {
             .buttonStyle(.icon(isOn: !controller.isRecording))
             .disabled(!controller.isRunning)
             .help(controller.isRecording ? "Pause recording" : "Resume recording")
-            Button("Bypass List", systemImage: "arrow.triangle.branch") { showBypass = true }
-                .buttonStyle(.icon)
-                .help("Manage hosts tunnelled without decryption (\(controller.bypassList.count))")
-                .popover(isPresented: $showBypass, arrowEdge: .bottom) {
-                    BypassEditorView().environmentObject(controller)
+            Button("Host Rules", systemImage: "arrow.triangle.branch") { showRules = true }
+                .buttonStyle(.icon(isOn: controller.isAllowListActive))
+                .help(controller.isAllowListActive
+                      ? "Only the allow list is being captured"
+                      : "Bypass, block and allow lists")
+                .popover(isPresented: $showRules, arrowEdge: .bottom) {
+                    HostRulesEditorView(tab: controller.isAllowListActive ? .allow : .bypass)
+                        .environmentObject(controller)
                 }
             Button("Clear", systemImage: "trash", action: controller.clear)
                 .buttonStyle(.icon)

@@ -18,6 +18,10 @@ struct DetailPaneView: View {
                     NoticeView(icon: "lock.open", tint: .inkMuted,
                                title: "Tunnelled \(flow.host) without decryption",
                                message: flow.error ?? "This host is on the bypass list, so its traffic passed through untouched — the app's own TLS is intact and no plaintext was captured.")
+                } else if flow.blocked {
+                    NoticeView(icon: "nosign", tint: .danger,
+                               title: "Blocked \(flow.host)",
+                               message: "This host is on the block list. Weaver answered with 403, so nothing was sent.")
                 } else if flow.tlsInterceptionFailed {
                     PinningExplanationView(flow: flow)
                 } else if flow.isWebSocket {

@@ -85,9 +85,32 @@ final class CaptureController: ObservableObject {
     /// The address to point a device at: the LAN IP if known, else loopback.
     var deviceProxyHost: String { lanAddress ?? "127.0.0.1" }
 
-    // Hosts to tunnel without decryption (pinned/noisy). Shared with the proxy.
+    /// Host rules shared with the proxy. The bypass list lasts for the
+    /// session; the others are saved.
     let hostFilter = HostFilter()
     @Published private(set) var bypassList: [String] = []
+    @Published private(set) var blockList: [String] = HostFilter.normalize(
+        UserDefaults.standard.stringArray(forKey: RuleList.block.defaultsKey) ?? [])
+    @Published private(set) var allowList: [String] = HostFilter.normalize(
+        UserDefaults.standard.stringArray(forKey: RuleList.allow.defaultsKey) ?? [])
+    @Published private(set) var allowedApps: [String] = HostFilter.normalize(
+        UserDefaults.standard.stringArray(forKey: RuleList.allowApps.defaultsKey) ?? [])
+
+    enum RuleList: CaseIterable {
+        case bypass, block, allow, allowApps
+
+        var defaultsKey: String {
+            switch self {
+            case .bypass: "bypassList"
+            case .block: "blockList"
+            case .allow: "allowList"
+            case .allowApps: "allowedApps"
+            }
+        }
+    }
+
+    /// Only the allow list's hosts and apps are being captured.
+    var isAllowListActive: Bool { !allowList.isEmpty || !allowedApps.isEmpty }
 
     private var caManager: CAManager?
     /// Attributes this Mac's connections to their originating process (by
@@ -100,6 +123,8 @@ final class CaptureController: ObservableObject {
 
     init() {
         hostFilter.skipsAppleServices = skipAppleServices
+        hostFilter.replaceBlock(with: blockList)
+        hostFilter.replaceAllow(hosts: allowList, apps: allowedApps)
     }
 
     /// Loads (or generates) the CA off the main thread. Keychain access can
@@ -267,18 +292,42 @@ final class CaptureController: ObservableObject {
     func compose() { editor = .compose() }
     func edit(_ flow: Flow) { editor = RequestEditorViewModel(flow: flow) }
 
-    // MARK: - Bypass list
+    // MARK: - Host rules
 
-    func addBypass(_ pattern: String) {
-        let p = pattern.trimmingCharacters(in: .whitespaces)
-        guard !p.isEmpty else { return }
-        hostFilter.addBypass(p)
-        bypassList = hostFilter.bypassPatterns
+    func addBypass(_ pattern: String) { add(pattern, to: .bypass) }
+    func removeBypass(_ pattern: String) { remove(pattern, from: .bypass) }
+
+    func entries(in list: RuleList) -> [String] {
+        switch list {
+        case .bypass: bypassList
+        case .block: blockList
+        case .allow: allowList
+        case .allowApps: allowedApps
+        }
     }
 
-    func removeBypass(_ pattern: String) {
-        hostFilter.removeBypass(pattern)
-        bypassList = hostFilter.bypassPatterns
+    func add(_ entry: String, to list: RuleList) {
+        set(HostFilter.normalize(entries(in: list) + [entry]), for: list)
+    }
+
+    func remove(_ entry: String, from list: RuleList) {
+        set(entries(in: list).filter { $0 != entry }, for: list)
+    }
+
+    private func set(_ entries: [String], for list: RuleList) {
+        switch list {
+        case .bypass:
+            hostFilter.replaceBypass(with: entries)
+            bypassList = entries
+            return
+        case .block:
+            hostFilter.replaceBlock(with: entries)
+            blockList = entries
+        case .allow, .allowApps:
+            if list == .allow { allowList = entries } else { allowedApps = entries }
+            hostFilter.replaceAllow(hosts: allowList, apps: allowedApps)
+        }
+        UserDefaults.standard.set(entries, forKey: list.defaultsKey)
     }
 
     // MARK: - System proxy (this Mac)
