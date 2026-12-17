@@ -21,6 +21,7 @@ public final class SharedCaptureSettings: @unchecked Sendable {
         static let bypass = "capture.bypassPatterns"
         static let block = "capture.blockPatterns"
         static let allow = "capture.allowPatterns"
+        static let mapLocal = "capture.mapLocalRules"
         static let blockHTTP3 = "capture.blockHTTP3"
         static let skipApple = "capture.skipAppleServices"
         static let recording = "capture.isRecording"
@@ -57,6 +58,15 @@ public final class SharedCaptureSettings: @unchecked Sendable {
         set { defaults.set(newValue, forKey: Key.allow) }
     }
 
+    /// Map Local rules. Their files are named inside `AppGroup.mapLocalURL`.
+    public var mapLocalRules: [MapLocalRule] {
+        get {
+            defaults.data(forKey: Key.mapLocal)
+                .flatMap { try? JSONDecoder().decode([MapLocalRule].self, from: $0) } ?? []
+        }
+        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: Key.mapLocal) }
+    }
+
     /// Strip h3 `Alt-Svc` so clients stay on TCP. On by default, matching
     /// `HTTP3Policy.blockHTTP3`.
     public var blockHTTP3: Bool {
@@ -81,6 +91,7 @@ public final class SharedCaptureSettings: @unchecked Sendable {
         filter.replaceBypass(with: bypassPatterns)
         filter.replaceBlock(with: blockPatterns)
         filter.replaceAllow(hosts: allowPatterns)
+        filter.mapLocal.replace(with: mapLocalRules)
         filter.skipsAppleServices = skipAppleServices
         HTTP3Policy.blockHTTP3.value = blockHTTP3
     }

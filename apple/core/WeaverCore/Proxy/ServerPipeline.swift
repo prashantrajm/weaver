@@ -17,7 +17,8 @@ enum ServerPipeline {
         port: Int,
         ca: CertificateAuthority,
         events: ProxyEventHandler?,
-        httpClient: HTTPClient
+        httpClient: HTTPClient,
+        mapLocal: MapLocal? = nil
     ) -> EventLoopFuture<Void> {
         channel.configureHTTP2SecureUpgrade(
             h2ChannelConfigurator: { h2Channel in
@@ -36,7 +37,7 @@ enum ServerPipeline {
                             ProxyConnectionHandler(
                                 ca: ca, events: events, httpClient: httpClient,
                                 interceptedHost: host, interceptedPort: port,
-                                httpVersionLabel: "HTTP/2"
+                                httpVersionLabel: "HTTP/2", mapLocal: mapLocal
                             )
                         )
                     }
@@ -44,7 +45,7 @@ enum ServerPipeline {
             },
             http1ChannelConfigurator: { h1Channel in
                 configureHTTP1(channel: h1Channel, host: host, port: port,
-                               ca: ca, events: events, httpClient: httpClient)
+                               ca: ca, events: events, httpClient: httpClient, mapLocal: mapLocal)
             }
         )
     }
@@ -55,7 +56,8 @@ enum ServerPipeline {
         port: Int,
         ca: CertificateAuthority,
         events: ProxyEventHandler?,
-        httpClient: HTTPClient
+        httpClient: HTTPClient,
+        mapLocal: MapLocal? = nil
     ) -> EventLoopFuture<Void> {
         do {
             let sync = channel.pipeline.syncOperations
@@ -68,7 +70,7 @@ enum ServerPipeline {
                 ProxyConnectionHandler(
                     ca: ca, events: events, httpClient: httpClient,
                     interceptedHost: host, interceptedPort: port,
-                    httpVersionLabel: "HTTP/1.1"
+                    httpVersionLabel: "HTTP/1.1", mapLocal: mapLocal
                 ),
                 name: "proxy-handler"
             )

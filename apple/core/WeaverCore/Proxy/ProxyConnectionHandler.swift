@@ -25,6 +25,7 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
     private let interceptedPort: Int
     private let httpVersionLabel: String
     private let filter: HostFilter?
+    private let mapLocal: MapLocal?
     private let clientProcess: ClientProcess?
 
     // Per-request accumulation.
@@ -37,13 +38,16 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
     /// The current request goes to a blocked host: its body is dropped and it
     /// is answered with 403 once complete.
     private var isBlocked = false
+    /// The current request is answered from a local file; its body is kept
+    /// for the inspector but never sent anywhere.
+    private var localRule: MapLocalRule?
     /// Requests in progress, stopped when the client leaves.
     private var running: [UUID: Task<Void, Never>] = [:]
 
     init(ca: CertificateAuthority, events: ProxyEventHandler?, httpClient: HTTPClient,
          interceptedHost: String? = nil, interceptedPort: Int = 443,
          httpVersionLabel: String = "HTTP/1.1", filter: HostFilter? = nil,
-         clientProcess: ClientProcess? = nil) {
+         mapLocal: MapLocal? = nil, clientProcess: ClientProcess? = nil) {
         self.ca = ca
         self.events = events
         self.httpClient = httpClient
@@ -51,6 +55,7 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
         self.interceptedPort = interceptedPort
         self.httpVersionLabel = httpVersionLabel
         self.filter = filter
+        self.mapLocal = mapLocal ?? filter?.mapLocal
         self.clientProcess = clientProcess
     }
 
@@ -63,9 +68,16 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
             requestHead = head
             bodyBuffer = context.channel.allocator.buffer(capacity: 0)
             isBlocked = filter?.shouldBlock(Self.host(of: head)) == true
+            localRule = isBlocked || Self.isWebSocketUpgrade(head) ? nil : localRule(for: head)
 
         case .body(var chunk):
             if isBlocked { return }
+            if localRule != nil {
+                if let kept = bodyBuffer?.readableBytes, kept < RequestBodyStream.threshold {
+                    bodyBuffer?.writeBuffer(&chunk)
+                }
+                return
+            }
             if let bodyStream {
                 bodyStream.add(chunk)
                 return
@@ -89,10 +101,11 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
             } else if Self.isWebSocketUpgrade(head) {
                 startWebSocketInterception(context: context, head: head)
             } else {
-                forward(context: context, head: head, body: bodyBuffer)
+                forward(context: context, head: head, body: bodyBuffer, localRule: localRule)
             }
             requestHead = nil
             bodyBuffer = nil
+            localRule = nil
         }
     }
 
@@ -100,6 +113,14 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
         let upgrade = head.headers[canonicalForm: "upgrade"].map { $0.lowercased() }
         let connection = head.headers[canonicalForm: "connection"].map { $0.lowercased() }
         return upgrade.contains("websocket") && connection.contains("upgrade")
+    }
+
+    private func localRule(for head: HTTPRequestHead) -> MapLocalRule? {
+        guard let mapLocal else { return nil }
+        let scheme = interceptedHost == nil ? "http" : "https"
+        let urlString = Self.resolveURL(head: head, scheme: scheme, interceptedHost: interceptedHost,
+                                        interceptedPort: interceptedPort).0
+        return URL(string: urlString).flatMap { mapLocal.rule(for: head.method.rawValue, url: $0) }
     }
 
     /// Who hears about a request to `host`: nobody when it is skipped.
@@ -187,7 +208,7 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
     }
 
     private func forward(context: ChannelHandlerContext, head: HTTPRequestHead, body: ByteBuffer?,
-                         stream: RequestBodyStream? = nil) {
+                         stream: RequestBodyStream? = nil, localRule: MapLocalRule? = nil) {
         let scheme = interceptedHost == nil ? "http" : "https"
         let (absoluteURLString, host) = Self.resolveURL(head: head, scheme: scheme,
                                                         interceptedHost: interceptedHost, interceptedPort: interceptedPort)
@@ -216,6 +237,7 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
             clientDescription: head.headers.first(name: "user-agent") ?? ""
         )
         flow.httpVersion = httpVersionLabel
+        flow.mapLocalFile = localRule?.file
         events?.flowDidStart(flow)
 
         var request = HTTPClientRequest(url: absoluteURLString)
@@ -242,6 +264,7 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
         connection?.requestStarted()
         let exchange = Exchange(flow: flow, channel: channel, events: events)
         let httpClient = self.httpClient
+        let mapLocal = self.mapLocal
         // The limit runs until the response starts. It covers waiting for a free
         // connection and sending the body, so a large upload needs longer.
         let timeout: TimeAmount = stream == nil ? .seconds(60) : .minutes(10)
@@ -249,7 +272,11 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
         let done = channel.eventLoop.makePromise(of: Void.self)
         running[flow.id] = Task { [request] in
             do {
-                let response = try await httpClient.execute(request, timeout: timeout)
+                let response = if let localRule, let mapLocal {
+                    try mapLocal.response(for: localRule, method: request.method.rawValue)
+                } else {
+                    try await httpClient.execute(request, timeout: timeout)
+                }
                 try await exchange.relay(response)
                 done.succeed()
             } catch {
