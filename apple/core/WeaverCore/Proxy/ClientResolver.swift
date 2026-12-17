@@ -26,6 +26,7 @@ final class ConnectionEventTagger: ProxyEventHandler, @unchecked Sendable {
     private var process: ClientProcess?
     private var resolved = false
     private var pending: [Flow] = []
+    private var waiters: [@Sendable (ClientProcess?) -> Void] = []
 
     init(upstream: ProxyEventHandler?) {
         self.upstream = upstream
@@ -39,13 +40,29 @@ final class ConnectionEventTagger: ProxyEventHandler, @unchecked Sendable {
         self.process = process
         let waiting = pending
         pending.removeAll()
+        let callbacks = waiters
+        waiters.removeAll()
         lock.unlock()
 
+        for callback in callbacks { callback(process) }
         guard let process else { return }
         for flow in waiting {
             flow.clientProcess = process
             upstream?.flowDidUpdate(flow)
         }
+    }
+
+    /// Run `body` with the resolution, now if it has arrived, else when it does.
+    func whenResolved(_ body: @escaping @Sendable (ClientProcess?) -> Void) {
+        lock.lock()
+        guard resolved else {
+            waiters.append(body)
+            lock.unlock()
+            return
+        }
+        let process = self.process
+        lock.unlock()
+        body(process)
     }
 
     func flowDidStart(_ flow: Flow) {

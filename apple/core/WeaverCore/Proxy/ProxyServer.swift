@@ -109,7 +109,8 @@ public final class ProxyServer: @unchecked Sendable {
                 // A byte-level sniffer parses the initial request head precisely,
                 // so a pipelined TLS ClientHello after CONNECT is handed to the
                 // TLS handler untouched (see ConnectSniffer).
-                let sniffer = ConnectSniffer(ca: ca, events: events, httpClient: httpClient, filter: filter)
+                let sniffer = ConnectSniffer(ca: ca, events: events, httpClient: httpClient, filter: filter,
+                                             client: events as? ConnectionEventTagger)
                 do {
                     try clients?.add(channel)
                     try channel.pipeline.syncOperations.addHandler(sniffer, name: ConnectSniffer.name)

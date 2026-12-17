@@ -25,6 +25,7 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
     private let interceptedPort: Int
     private let httpVersionLabel: String
     private let filter: HostFilter?
+    private let clientProcess: ClientProcess?
 
     // Per-request accumulation.
     private var requestHead: HTTPRequestHead?
@@ -33,12 +34,16 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
     private var bodyStream: RequestBodyStream?
     private var isReadingPaused = false
     private var hasHeldRead = false
+    /// The current request goes to a blocked host: its body is dropped and it
+    /// is answered with 403 once complete.
+    private var isBlocked = false
     /// Requests in progress, stopped when the client leaves.
     private var running: [UUID: Task<Void, Never>] = [:]
 
     init(ca: CertificateAuthority, events: ProxyEventHandler?, httpClient: HTTPClient,
          interceptedHost: String? = nil, interceptedPort: Int = 443,
-         httpVersionLabel: String = "HTTP/1.1", filter: HostFilter? = nil) {
+         httpVersionLabel: String = "HTTP/1.1", filter: HostFilter? = nil,
+         clientProcess: ClientProcess? = nil) {
         self.ca = ca
         self.events = events
         self.httpClient = httpClient
@@ -46,6 +51,7 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
         self.interceptedPort = interceptedPort
         self.httpVersionLabel = httpVersionLabel
         self.filter = filter
+        self.clientProcess = clientProcess
     }
 
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
@@ -56,8 +62,10 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
             // see proxied HTTP requests (plain, or decrypted inside the tunnel).
             requestHead = head
             bodyBuffer = context.channel.allocator.buffer(capacity: 0)
+            isBlocked = filter?.shouldBlock(Self.host(of: head)) == true
 
         case .body(var chunk):
+            if isBlocked { return }
             if let bodyStream {
                 bodyStream.add(chunk)
                 return
@@ -76,7 +84,9 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
                 return
             }
             guard let head = requestHead else { return }
-            if Self.isWebSocketUpgrade(head) {
+            if isBlocked {
+                refuse(context: context, head: head)
+            } else if Self.isWebSocketUpgrade(head) {
                 startWebSocketInterception(context: context, head: head)
             } else {
                 forward(context: context, head: head, body: bodyBuffer)
@@ -94,7 +104,35 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
 
     /// Who hears about a request to `host`: nobody when it is skipped.
     private func events(for host: String) -> ProxyEventHandler? {
-        filter?.shouldSkip(Self.splitAuthority(host, defaultPort: 80).0) == true ? nil : events
+        filter?.shouldSkip(Self.splitAuthority(host, defaultPort: 80).0, app: clientProcess) == true ? nil : events
+    }
+
+    private static func host(of head: HTTPRequestHead) -> String {
+        let authority = resolveURL(head: head, scheme: "http", interceptedHost: nil).1
+        return splitAuthority(authority, defaultPort: 80).0
+    }
+
+    /// Answer a request to a blocked host without sending it on.
+    private func refuse(context: ChannelHandlerContext, head: HTTPRequestHead) {
+        let (absoluteURLString, host) = Self.resolveURL(head: head, scheme: "http", interceptedHost: nil)
+        if let events = events(for: host), let url = URL(string: absoluteURLString) {
+            let flow = Flow(
+                method: head.method.rawValue, url: url, scheme: "http", host: host,
+                path: head.uri.hasPrefix("/") ? head.uri : (url.path.isEmpty ? "/" : url.path),
+                requestHeaders: head.headers.map { HTTPHeader(name: $0.name, value: $0.value) },
+                isTLS: false, clientDescription: head.headers.first(name: "user-agent") ?? "")
+            flow.httpVersion = httpVersionLabel
+            flow.blocked = true
+            flow.statusCode = 403
+            flow.error = "Blocked (host is on the block list)."
+            events.flowDidStart(flow)
+            flow.completedAt = Date()
+            events.flowDidComplete(flow)
+        }
+        isBlocked = false
+        let head = HTTPResponseHead(version: .http1_1, status: .forbidden, headers: ["Content-Length": "0"])
+        context.write(wrapOutboundOut(.head(head)), promise: nil)
+        context.writeAndFlush(wrapOutboundOut(.end(nil)), promise: nil)
     }
 
     private func startWebSocketInterception(context: ChannelHandlerContext, head: HTTPRequestHead) {

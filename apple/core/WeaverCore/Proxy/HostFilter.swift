@@ -1,29 +1,35 @@
 import Foundation
 
-/// Thread-safe set of host patterns to **bypass** (tunnel without decryption).
+/// Thread-safe host rules the proxy applies to each connection. Read on NIO
+/// threads at CONNECT time, mutated from the UI.
 ///
-/// Bypassing a host leaves the app's own TLS untouched, so a pinned app keeps
-/// working through the proxy instead of failing our interception — and it keeps
-/// noisy/irrelevant hosts out of the capture. Read on NIO threads at CONNECT
-/// time, mutated from the UI.
+/// - **Bypass**: tunnel without decryption. A pinned app keeps working and the
+///   host stays out of the decrypted capture.
+/// - **Block**: refuse the connection, so the request never leaves the device.
+/// - **Allow**: when not empty, only matching hosts (or, on macOS, apps) are
+///   captured. Everything else passes through untouched and unrecorded.
 ///
-/// Patterns match either an exact host (`api.example.com`) or a wildcard suffix
-/// (`*.example.com`, which also matches the apex `example.com`).
+/// Host patterns match either an exact host (`api.example.com`) or a wildcard
+/// suffix (`*.example.com`, which also matches the apex `example.com`). App
+/// entries match a process's name or bundle identifier, ignoring case.
 public final class HostFilter: @unchecked Sendable {
 
     private let lock = NSLock()
-    private var patterns: [String] = []
+    private var bypass: [String]
+    private var block: [String] = []
+    private var allowHosts: [String] = []
+    private var allowApps: [String] = []
     private var isSkippingApple: Bool
 
     public init(bypass: [String] = [], skipsAppleServices: Bool = false) {
         isSkippingApple = skipsAppleServices
-        self.patterns = normalize(bypass)
+        self.bypass = Self.normalize(bypass)
     }
 
-    public var bypassPatterns: [String] {
-        lock.lock(); defer { lock.unlock() }
-        return patterns
-    }
+    public var bypassPatterns: [String] { lock.withLock { bypass } }
+    public var blockPatterns: [String] { lock.withLock { block } }
+    public var allowPatterns: [String] { lock.withLock { allowHosts } }
+    public var allowedApps: [String] { lock.withLock { allowApps } }
 
     /// Whether traffic to `AppleServices` is passed on without a record of it.
     public var skipsAppleServices: Bool {
@@ -31,44 +37,72 @@ public final class HostFilter: @unchecked Sendable {
         set { lock.withLock { isSkippingApple = newValue } }
     }
 
-    /// Like bypassing, but the connection isn't listed either.
-    public func shouldSkip(_ host: String) -> Bool {
-        skipsAppleServices && AppleServices.contains(host)
+    /// The allow list names apps, so a connection can't be judged by its host
+    /// alone: wait for its `ClientProcess` first.
+    public var needsClientProcess: Bool { lock.withLock { !allowApps.isEmpty } }
+
+    /// Like bypassing, but the connection isn't listed either: Apple's own
+    /// services when they are skipped, and anything outside a non-empty allow
+    /// list. `app` is the process that opened the connection, when known.
+    public func shouldSkip(_ host: String, app: ClientProcess? = nil) -> Bool {
+        let h = host.lowercased()
+        return lock.withLock {
+            if isSkippingApple, AppleServices.contains(h) { return true }
+            if allowHosts.isEmpty, allowApps.isEmpty { return false }
+            if allowHosts.contains(where: { Self.matches(pattern: $0, host: h) }) { return false }
+            guard let app else { return true }
+            let names = [app.name.lowercased(), app.bundleIdentifier?.lowercased()].compactMap { $0 }
+            return !allowApps.contains { names.contains($0) }
+        }
     }
 
     public func shouldBypass(_ host: String) -> Bool {
         let h = host.lowercased()
-        lock.lock(); defer { lock.unlock() }
-        return patterns.contains { Self.matches(pattern: $0, host: h) }
+        return lock.withLock { bypass.contains { Self.matches(pattern: $0, host: h) } }
+    }
+
+    public func shouldBlock(_ host: String) -> Bool {
+        let h = host.lowercased()
+        return lock.withLock { block.contains { Self.matches(pattern: $0, host: h) } }
     }
 
     public func addBypass(_ pattern: String) {
-        let p = pattern.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !p.isEmpty else { return }
-        lock.lock(); defer { lock.unlock() }
-        if !patterns.contains(p) { patterns.append(p) }
+        lock.withLock { Self.add(pattern, to: &bypass) }
     }
 
     public func removeBypass(_ pattern: String) {
-        let p = pattern.lowercased()
-        lock.lock(); defer { lock.unlock() }
-        patterns.removeAll { $0 == p }
+        lock.withLock { bypass.removeAll { $0 == pattern.lowercased() } }
     }
 
     /// Replace the whole list at once (e.g. when another process changed it).
     public func replaceBypass(with list: [String]) {
-        let normalized = normalize(list)
-        lock.lock(); defer { lock.unlock() }
-        patterns = normalized
+        let normalized = Self.normalize(list)
+        lock.withLock { bypass = normalized }
     }
 
-    private func normalize(_ list: [String]) -> [String] {
-        var seen = Set<String>()
-        var out: [String] = []
-        for raw in list {
-            let p = raw.trimmingCharacters(in: .whitespaces).lowercased()
-            if !p.isEmpty, seen.insert(p).inserted { out.append(p) }
+    public func replaceBlock(with list: [String]) {
+        let normalized = Self.normalize(list)
+        lock.withLock { block = normalized }
+    }
+
+    public func replaceAllow(hosts: [String], apps: [String] = []) {
+        let normalizedHosts = Self.normalize(hosts)
+        let normalizedApps = Self.normalize(apps)
+        lock.withLock {
+            allowHosts = normalizedHosts
+            allowApps = normalizedApps
         }
+    }
+
+    private static func add(_ pattern: String, to list: inout [String]) {
+        let p = pattern.trimmingCharacters(in: .whitespaces).lowercased()
+        if !p.isEmpty, !list.contains(p) { list.append(p) }
+    }
+
+    /// Trimmed, lowercased and de-duplicated, keeping the first occurrence.
+    public static func normalize(_ list: [String]) -> [String] {
+        var out: [String] = []
+        for raw in list { add(raw, to: &out) }
         return out
     }
 
