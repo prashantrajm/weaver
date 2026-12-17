@@ -30,6 +30,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     /// Whether the current network settings leave Apple's services out.
     private var routesSkipApple = false
     private var observations: [SharedCaptureSettings.Observation] = []
+    private let pauseNotifier = PauseNotifier()
 
     override func startTunnel(options: [String: NSObject]?,
                               completionHandler: @escaping (Error?) -> Void) {
@@ -151,8 +152,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             mitm.clear()
             store?.clear()
         }
+        let notifier = pauseNotifier
         let paused = AppGroup.breakpointsURL.flatMap {
-            SharedBreakpoints(directory: $0).serve(filter.breakpoints, queue: signalQueue)
+            SharedBreakpoints(directory: $0).serve(filter.breakpoints, queue: signalQueue) { notifier.update($0) }
         }
         observations = [changed, cleared, paused].compactMap { $0 }
     }
@@ -170,6 +172,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         log.log("stopTunnel: \(reason.rawValue)")
         memoryGuard = nil
         filter.breakpoints.resumeAll()
+        signalQueue.sync { pauseNotifier.update([]) }
         observations.removeAll()
         stack?.shutdown()
         stack = nil
