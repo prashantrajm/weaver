@@ -83,6 +83,12 @@ struct FlowDetailScreen: View {
                                 title: "Tunnelled without decryption",
                                 message: flow.error ?? "This host is on the bypass list, so its traffic passed through untouched — the app's own TLS is intact and no plaintext was captured.")
                                 .padding(16)
+                        } else if flow.blocked {
+                            OpaqueFlowExplainer(
+                                icon: "nosign", tint: .danger,
+                                title: "Blocked",
+                                message: "This host is on the block list. Weaver answered with 403, so nothing was sent.")
+                                .padding(16)
                         } else if flow.tlsInterceptionFailed {
                             PinnedFlowExplainer(flow: flow).padding(16)
                         } else if flow.isWebSocket {
@@ -245,7 +251,7 @@ private struct OverviewHeader: View {
 
             facts.padding(.horizontal, -6)
 
-            if let error = flow.error, !flow.bypassed, !flow.tlsInterceptionFailed {
+            if let error = flow.error, !flow.bypassed, !flow.blocked, !flow.tlsInterceptionFailed {
                 Label(error, systemImage: "exclamationmark.circle")
                     .font(.footnote)
                     .foregroundStyle(.danger)

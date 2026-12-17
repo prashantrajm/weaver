@@ -108,7 +108,7 @@ struct Dock: View {
             row("Certificates", icon: "checkmark.seal", needsAttention: store.trustStatus != .trusted) {
                 navigator.openSetting(.certificates)
             }
-            row("Bypass List", icon: "arrow.triangle.branch") { navigator.openSetting(.bypassList) }
+            row("Bypass List", icon: "arrow.triangle.branch") { navigator.openSetting(.hostList(.bypass)) }
             row("Setup Guide", icon: "book") { navigator.openSetting(.setupGuide) }
             row("Settings", icon: "gearshape", isSelected: navigator.section == .settings) { navigator.show(.settings) }
         }

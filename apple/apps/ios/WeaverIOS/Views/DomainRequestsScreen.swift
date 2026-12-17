@@ -60,6 +60,12 @@ struct DomainRequestsScreen: View {
                     if !flow.bypassed {
                         CopyAsMenuItems(flow: flow)
                     }
+                    Section {
+                        Button("Block \(flow.host)", systemImage: "nosign") { store.add(flow.host, to: .block) }
+                        Button("Capture Only \(flow.host)", systemImage: "checkmark.circle") {
+                            store.add(flow.host, to: .allow)
+                        }
+                    }
                 }
             }
         }
