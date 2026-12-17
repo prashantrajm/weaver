@@ -140,8 +140,9 @@ struct DomainRequestsScreen: View {
     }
 }
 
-/// A single request: how it ended, method and path, then status, protocol,
-/// duration and size, with the time it was sent on the right.
+/// A single request: how it ended, then method, status, duration, size and
+/// protocol with the time it was sent on the right, then the whole endpoint,
+/// wrapped rather than cut, with its query quietened.
 struct RequestRow: View {
     let flow: Flow
     var mark = FlowMark()
@@ -154,18 +155,18 @@ struct RequestRow: View {
             Image(systemName: outcome.symbol)
                 .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(outcome.color)
-                .frame(width: 20, height: 22)
+                .frame(width: 20, height: 18)
                 .accessibilityLabel(outcome.label)
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    title
+                    facts
                     Spacer(minLength: 0)
                     Text(FlowPresentation.timeOfDay(flow.startedAt))
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.inkFaint)
                         .fixedSize()
                 }
-                facts
+                endpoint
                 if showsHost {
                     Text(flow.host).font(.caption).foregroundStyle(.inkFaint).lineLimit(1)
                 }
@@ -180,28 +181,33 @@ struct RequestRow: View {
         .padding(.horizontal, 18).padding(.vertical, 11)
     }
 
-    private var title: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            if mark.isPinned {
-                Image(systemName: "pin.fill")
-                    .font(.caption2).foregroundStyle(.warning)
-                    .accessibilityLabel("Pinned")
-            }
-            if flow.isReplay {
-                Image(systemName: "arrow.clockwise")
-                    .font(.caption2.weight(.bold)).foregroundStyle(.brand)
-                    .accessibilityLabel("Replay")
-            }
-            if let graphQL = flow.graphQL {
-                Text(graphQL.title)
-                    .foregroundStyle(GraphQLPresentation.kindColor(graphQL.operations.first?.kind))
-            } else {
-                Text(flow.path.isEmpty ? "/" : flow.path).foregroundStyle(.ink)
-            }
+    private var endpoint: some View {
+        Text("\(badges)\(target)")
+            .font(.subheadline.weight(.medium))
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var badges: Text {
+        var text = Text(verbatim: "")
+        if mark.isPinned {
+            text = Text("\(text)\(Text(Image(systemName: "pin.fill")).font(.caption2).foregroundStyle(.warning).accessibilityLabel("Pinned")) ")
         }
-        .font(.subheadline.weight(.medium))
-        .lineLimit(1)
-        .truncationMode(.middle)
+        if flow.isReplay {
+            text = Text("\(text)\(Text(Image(systemName: "arrow.clockwise")).font(.caption2.weight(.bold)).foregroundStyle(.brand).accessibilityLabel("Replay")) ")
+        }
+        return text
+    }
+
+    private var target: Text {
+        if let graphQL = flow.graphQL {
+            return Text(graphQL.title)
+                .foregroundStyle(GraphQLPresentation.kindColor(graphQL.operations.first?.kind))
+        }
+        let parts = FlowPresentation.pathAndQuery(flow.path)
+        let path = Text(verbatim: parts.path).foregroundStyle(.ink)
+        guard let query = parts.query else { return path }
+        return Text("\(path)\(Text(verbatim: query).foregroundStyle(.inkMuted))")
     }
 
     private var facts: some View {
