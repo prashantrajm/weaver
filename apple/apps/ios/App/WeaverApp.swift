@@ -7,6 +7,10 @@ import WeaverIOS
 /// target added in iOS-P1.
 @main
 struct WeaverApp: App {
+    init() {
+        PauseNotifications.shared.install()
+    }
+
     var body: some Scene {
         WindowGroup {
             WeaverRootView()

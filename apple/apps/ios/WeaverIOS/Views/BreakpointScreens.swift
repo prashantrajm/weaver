@@ -252,6 +252,7 @@ struct PausedEditorSheet: View {
 /// Opens new pauses as they arrive and keeps a bar up while any wait.
 struct PausedBreakpoints: ViewModifier {
     @ObservedObject var store: BreakpointStore
+    @ObservedObject private var notifications = PauseNotifications.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var editor: PausedEditor?
     /// Pauses already opened once; closed, they wait for the bar.
@@ -270,6 +271,15 @@ struct PausedBreakpoints: ViewModifier {
             .onChange(of: scenePhase) { _, phase in
                 // Darwin notifications sent while suspended are lost.
                 if phase == .active { store.reloadShared() }
+            }
+            .onChange(of: store.rules.isEmpty, initial: true) { _, isEmpty in
+                if !isEmpty { notifications.requestPermission() }
+            }
+            .onChange(of: notifications.opening, initial: true) { _, id in
+                guard let id else { return }
+                notifications.opening = nil
+                store.reloadShared()
+                store.hit(withID: id).map(open)
             }
     }
 
