@@ -96,6 +96,11 @@ final class CaptureController: ObservableObject {
     @Published private(set) var allowedApps: [String] = HostFilter.normalize(
         UserDefaults.standard.stringArray(forKey: RuleList.allowApps.defaultsKey) ?? [])
 
+    let mapLocal: MapLocalStore
+    /// The Map Local rule open in the editor.
+    @Published var mapLocalForm: MapLocalForm?
+    @Published var mapLocalError: String?
+
     enum RuleList: CaseIterable {
         case bypass, block, allow, allowApps
 
@@ -122,10 +127,19 @@ final class CaptureController: ObservableObject {
     var caCertificatePath: String { caManager?.certificatePEMURL.path ?? "" }
 
     init() {
+        let rules = UserDefaults.standard.data(forKey: Self.mapLocalKey)
+            .flatMap { try? JSONDecoder().decode([MapLocalRule].self, from: $0) } ?? []
+        mapLocal = MapLocalStore(mapLocal: hostFilter.mapLocal,
+                                 directory: Self.supportDirectory().appendingPathComponent("Map Local"),
+                                 rules: rules) { rules in
+            UserDefaults.standard.set(try? JSONEncoder().encode(rules), forKey: Self.mapLocalKey)
+        }
         hostFilter.skipsAppleServices = skipAppleServices
         hostFilter.replaceBlock(with: blockList)
         hostFilter.replaceAllow(hosts: allowList, apps: allowedApps)
     }
+
+    private static let mapLocalKey = "mapLocalRules"
 
     /// Loads (or generates) the CA off the main thread. Keychain access can
     /// block on a system prompt, so this must not run during view/window init.
@@ -329,6 +343,19 @@ final class CaptureController: ObservableObject {
         }
         UserDefaults.standard.set(entries, forKey: list.defaultsKey)
     }
+
+    // MARK: - Map Local
+
+    /// Save `flow`'s response as a file and answer its URL with it from now on.
+    func mapLocal(_ flow: Flow) {
+        do {
+            mapLocalForm = MapLocalForm(rule: try mapLocal.addRule(from: flow), isNew: true)
+        } catch {
+            mapLocalError = "Couldn't save the response: \(error.localizedDescription)"
+        }
+    }
+
+    func editMapLocal(_ rule: MapLocalRule) { mapLocalForm = MapLocalForm(rule: rule, isNew: false) }
 
     // MARK: - System proxy (this Mac)
 

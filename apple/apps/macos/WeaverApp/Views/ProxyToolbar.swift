@@ -7,11 +7,13 @@ import UniformTypeIdentifiers
 /// actions on the list.
 struct ProxyToolbar: View {
     @EnvironmentObject var controller: CaptureController
+    @EnvironmentObject var mapLocal: MapLocalStore
     @ObservedObject var model: InspectorViewModel
     let visibleCount: Int
     let totalCount: Int
 
     @State private var showRules = false
+    @State private var showMapLocal = false
     @State private var isExporting = false
     @FocusState private var isSearchFocused: Bool
 
@@ -45,6 +47,16 @@ struct ProxyToolbar: View {
                 .popover(isPresented: $showRules, arrowEdge: .bottom) {
                     HostRulesEditorView(tab: controller.isAllowListActive ? .allow : .bypass)
                         .environmentObject(controller)
+                }
+            Button("Map Local", systemImage: "arrow.down.doc") { showMapLocal = true }
+                .buttonStyle(.icon(isOn: mapLocal.enabledCount > 0))
+                .help(mapLocal.enabledCount > 0
+                      ? "\(mapLocal.enabledCount) Map Local rules answer with local files"
+                      : "Answer matching URLs with local files")
+                .popover(isPresented: $showMapLocal, arrowEdge: .bottom) {
+                    MapLocalListView { showMapLocal = false }
+                        .environmentObject(controller)
+                        .environmentObject(mapLocal)
                 }
             Button("Clear", systemImage: "trash", action: controller.clear)
                 .buttonStyle(.icon)

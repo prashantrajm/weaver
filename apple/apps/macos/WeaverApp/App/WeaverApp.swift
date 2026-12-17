@@ -29,6 +29,7 @@ struct WeaverApp: App {
                 .environmentObject(controller)
                 .environmentObject(controller.marks)
                 .environmentObject(controller.saved)
+                .environmentObject(controller.mapLocal)
                 .frame(minWidth: 1100, minHeight: 700)
                 .tint(.brand)
                 .preferredColorScheme(.dark)
