@@ -33,6 +33,7 @@ final class TCPFlow: @unchecked Sendable {
     /// that skipped ones never show up.
     private var isIdentified: Bool
     private var isSkipped = false
+    private var isBlocked = false
     private var lastActive = DispatchTime.now()
 
     private enum State { case idle, synReceived, established, closing, closed }
@@ -109,8 +110,10 @@ final class TCPFlow: @unchecked Sendable {
         rcvNext = rcvNext &+ UInt32(seg.payload.count)
         record.bytesUp += seg.payload.count
         sniffHost(seg.payload)
+        if isBlocked { return }
         if upstream == .undecided {
             decideUpstream(with: seg.payload)      // buffers into pendingUp itself
+            if isBlocked { return }
         } else {
             sendUpstream(seg.payload)
         }
@@ -129,6 +132,7 @@ final class TCPFlow: @unchecked Sendable {
         if let sni = TLSClientHello.serverName(from: pendingUp) {
             record.host = sni; record.note = "HTTPS " + sni
             identify(sni)
+            if isBlocked { return }
             if isSkipped {
                 upstream = .direct
                 openDirect()
@@ -148,6 +152,16 @@ final class TCPFlow: @unchecked Sendable {
         guard !isIdentified else { return }
         isIdentified = true
         isSkipped = filter.shouldSkip(host)
+        if filter.shouldBlock(host) { refuse() }
+    }
+
+    /// Reset a connection to a blocked host before anything is sent on.
+    private func refuse() {
+        isBlocked = true
+        record.note = "Blocked " + record.host
+        pendingUp.removeAll()
+        sendFlags(0x14)   // RST|ACK
+        teardown()
     }
 
     /// Queue client bytes once an upstream is chosen. They buffer in `pendingUp`
