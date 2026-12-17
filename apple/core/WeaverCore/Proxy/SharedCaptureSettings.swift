@@ -22,6 +22,7 @@ public final class SharedCaptureSettings: @unchecked Sendable {
         static let block = "capture.blockPatterns"
         static let allow = "capture.allowPatterns"
         static let mapLocal = "capture.mapLocalRules"
+        static let breakpoints = "capture.breakpointRules"
         static let blockHTTP3 = "capture.blockHTTP3"
         static let skipApple = "capture.skipAppleServices"
         static let recording = "capture.isRecording"
@@ -67,6 +68,14 @@ public final class SharedCaptureSettings: @unchecked Sendable {
         set { defaults.set(try? JSONEncoder().encode(newValue), forKey: Key.mapLocal) }
     }
 
+    public var breakpointRules: [BreakpointRule] {
+        get {
+            defaults.data(forKey: Key.breakpoints)
+                .flatMap { try? JSONDecoder().decode([BreakpointRule].self, from: $0) } ?? []
+        }
+        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: Key.breakpoints) }
+    }
+
     /// Strip h3 `Alt-Svc` so clients stay on TCP. On by default, matching
     /// `HTTP3Policy.blockHTTP3`.
     public var blockHTTP3: Bool {
@@ -92,6 +101,7 @@ public final class SharedCaptureSettings: @unchecked Sendable {
         filter.replaceBlock(with: blockPatterns)
         filter.replaceAllow(hosts: allowPatterns)
         filter.mapLocal.replace(with: mapLocalRules)
+        filter.breakpoints.replace(with: breakpointRules)
         filter.skipsAppleServices = skipAppleServices
         HTTP3Policy.blockHTTP3.value = blockHTTP3
     }

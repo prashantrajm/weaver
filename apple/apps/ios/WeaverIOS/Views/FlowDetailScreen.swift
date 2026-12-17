@@ -21,6 +21,7 @@ struct FlowDetailScreen: View {
     @State private var editing: Flow?
     @State private var editingNote: Flow?
     @State private var mapLocalForm: MapLocalForm?
+    @State private var breakpointForm: BreakpointForm?
     @State private var mapLocalError: String?
     @State private var saving: SavedRequestForm?
     /// Shown instead of a captured flow.
@@ -124,6 +125,7 @@ struct FlowDetailScreen: View {
         .sheet(item: $saving) { SavedRequestSheet(form: $0) }
         .sheet(item: $editingNote) { NoteEditorSheet(flow: $0) }
         .sheet(item: $mapLocalForm) { MapLocalRuleSheet(form: $0) }
+        .sheet(item: $breakpointForm) { BreakpointRuleSheet(form: $0) }
         .alert("Map Local", isPresented: Binding(get: { mapLocalError != nil },
                                                  set: { if !$0 { mapLocalError = nil } })) {
             Button("OK") {}
@@ -162,6 +164,9 @@ struct FlowDetailScreen: View {
             }
             if flow.canMapLocal {
                 Button("Map Local…", systemImage: "arrow.down.doc") { mapLocal(flow) }
+            }
+            if flow.canBreak {
+                BreakpointMenuItems(flow: flow) { breakpointForm = $0 }
             }
             if !flow.bypassed {
                 Section { CopyAsMenuItems(flow: flow) }
@@ -277,6 +282,17 @@ private struct OverviewHeader: View {
                     .font(.footnote)
                     .foregroundStyle(.danger)
                     .textSelection(.enabled)
+            }
+
+            if let stage = flow.breakpointStage {
+                Label("\(BreakpointPresentation.label(stage)). Use the bar at the top to edit it.",
+                      systemImage: "pause.circle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.caution)
+            } else if flow.breakpointEdited {
+                Label("Edited at a breakpoint before it went on.", systemImage: "pencil.circle")
+                    .font(.footnote)
+                    .foregroundStyle(.caution)
             }
 
             if let file = flow.mapLocalFile, flow.error == nil {

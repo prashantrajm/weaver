@@ -40,6 +40,8 @@ public struct SharedFlowRecord: Codable, Identifiable, Sendable, Equatable {
     public var responseTrailers: [HTTPHeader]?
     public var blocked: Bool?
     public var mapLocalFile: String?
+    public var breakpointStage: BreakpointStage?
+    public var breakpointEdited: Bool?
 
     /// - Parameter capped: limit bodies and WebSocket messages for the App
     ///   Group file; pass false to keep all of them.
@@ -62,6 +64,8 @@ public struct SharedFlowRecord: Codable, Identifiable, Sendable, Equatable {
         self.bypassed = flow.bypassed
         self.blocked = flow.blocked ? true : nil
         self.mapLocalFile = flow.mapLocalFile
+        self.breakpointStage = flow.breakpointStage
+        self.breakpointEdited = flow.breakpointEdited ? true : nil
         self.requestHeaders = flow.requestHeaders
         self.responseHeaders = flow.responseHeaders
         self.requestBody = flow.requestBody.map { capped ? $0.prefix(Self.bodyCap) : $0 }
@@ -99,6 +103,8 @@ public struct SharedFlowRecord: Codable, Identifiable, Sendable, Equatable {
         flow.bypassed = bypassed
         flow.blocked = blocked ?? false
         flow.mapLocalFile = mapLocalFile
+        flow.breakpointStage = breakpointStage
+        flow.breakpointEdited = breakpointEdited ?? false
         flow.responseHeaders = responseHeaders
         flow.responseBody = responseBody
         flow.responseTrailers = responseTrailers ?? []

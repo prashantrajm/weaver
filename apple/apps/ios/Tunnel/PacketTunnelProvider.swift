@@ -30,11 +30,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     /// Whether the current network settings leave Apple's services out.
     private var routesSkipApple = false
     private var observations: [SharedCaptureSettings.Observation] = []
+    private let pauseNotifier = PauseNotifier()
 
     override func startTunnel(options: [String: NSObject]?,
                               completionHandler: @escaping (Error?) -> Void) {
         log.log("startTunnel")
         filter.mapLocal.directory = AppGroup.mapLocalURL
+        filter.breakpoints.bodyCap = 4 * 1024 * 1024
         Self.apply(self.settings, filter: filter, isRecording: isRecording)
 
         // Start the in-extension MITM proxy; :443 connections are decrypted
@@ -150,7 +152,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             mitm.clear()
             store?.clear()
         }
-        observations = [changed, cleared].compactMap { $0 }
+        let notifier = pauseNotifier
+        let paused = AppGroup.breakpointsURL.flatMap {
+            SharedBreakpoints(directory: $0).serve(filter.breakpoints, queue: signalQueue) { notifier.update($0) }
+        }
+        observations = [changed, cleared, paused].compactMap { $0 }
     }
 
     private func readPackets() {
@@ -165,6 +171,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                              completionHandler: @escaping () -> Void) {
         log.log("stopTunnel: \(reason.rawValue)")
         memoryGuard = nil
+        filter.breakpoints.resumeAll()
+        signalQueue.sync { pauseNotifier.update([]) }
         observations.removeAll()
         stack?.shutdown()
         stack = nil

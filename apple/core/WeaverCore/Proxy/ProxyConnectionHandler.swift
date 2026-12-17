@@ -26,6 +26,7 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
     private let httpVersionLabel: String
     private let filter: HostFilter?
     private let mapLocal: MapLocal?
+    private let breakpoints: Breakpoints?
     private let clientProcess: ClientProcess?
 
     // Per-request accumulation.
@@ -41,13 +42,17 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
     /// The current request is answered from a local file; its body is kept
     /// for the inspector but never sent anywhere.
     private var localRule: MapLocalRule?
+    /// The current request stops at a breakpoint. One held before it is sent
+    /// is collected whole instead of streamed.
+    private var breakRule: BreakpointRule?
     /// Requests in progress, stopped when the client leaves.
     private var running: [UUID: Task<Void, Never>] = [:]
 
     init(ca: CertificateAuthority, events: ProxyEventHandler?, httpClient: HTTPClient,
          interceptedHost: String? = nil, interceptedPort: Int = 443,
          httpVersionLabel: String = "HTTP/1.1", filter: HostFilter? = nil,
-         mapLocal: MapLocal? = nil, clientProcess: ClientProcess? = nil) {
+         mapLocal: MapLocal? = nil, breakpoints: Breakpoints? = nil,
+         clientProcess: ClientProcess? = nil) {
         self.ca = ca
         self.events = events
         self.httpClient = httpClient
@@ -56,6 +61,7 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
         self.httpVersionLabel = httpVersionLabel
         self.filter = filter
         self.mapLocal = mapLocal ?? filter?.mapLocal
+        self.breakpoints = breakpoints ?? filter?.breakpoints
         self.clientProcess = clientProcess
     }
 
@@ -68,7 +74,9 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
             requestHead = head
             bodyBuffer = context.channel.allocator.buffer(capacity: 0)
             isBlocked = filter?.shouldBlock(Self.host(of: head)) == true
-            localRule = isBlocked || Self.isWebSocketUpgrade(head) ? nil : localRule(for: head)
+            let isPlain = !isBlocked && !Self.isWebSocketUpgrade(head)
+            localRule = isPlain ? localRule(for: head) : nil
+            breakRule = isPlain ? breakRule(for: head) : nil
 
         case .body(var chunk):
             if isBlocked { return }
@@ -83,6 +91,8 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
                 return
             }
             bodyBuffer?.writeBuffer(&chunk)
+            if breakRule?.pausesRequest == true, let breakpoints,
+               (bodyBuffer?.readableBytes ?? 0) <= breakpoints.bodyCap { return }
             if let head = requestHead, let soFar = bodyBuffer, soFar.readableBytes > RequestBodyStream.threshold {
                 bodyBuffer = nil
                 startStreaming(context: context, head: head, soFar: soFar)
@@ -101,11 +111,12 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
             } else if Self.isWebSocketUpgrade(head) {
                 startWebSocketInterception(context: context, head: head)
             } else {
-                forward(context: context, head: head, body: bodyBuffer, localRule: localRule)
+                forward(context: context, head: head, body: bodyBuffer, localRule: localRule, breakRule: breakRule)
             }
             requestHead = nil
             bodyBuffer = nil
             localRule = nil
+            breakRule = nil
         }
     }
 
@@ -117,10 +128,18 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
 
     private func localRule(for head: HTTPRequestHead) -> MapLocalRule? {
         guard let mapLocal else { return nil }
+        return url(of: head).flatMap { mapLocal.rule(for: head.method.rawValue, url: $0) }
+    }
+
+    private func breakRule(for head: HTTPRequestHead) -> BreakpointRule? {
+        guard let breakpoints else { return nil }
+        return url(of: head).flatMap { breakpoints.rule(for: head.method.rawValue, url: $0) }
+    }
+
+    private func url(of head: HTTPRequestHead) -> URL? {
         let scheme = interceptedHost == nil ? "http" : "https"
-        let urlString = Self.resolveURL(head: head, scheme: scheme, interceptedHost: interceptedHost,
-                                        interceptedPort: interceptedPort).0
-        return URL(string: urlString).flatMap { mapLocal.rule(for: head.method.rawValue, url: $0) }
+        return URL(string: Self.resolveURL(head: head, scheme: scheme, interceptedHost: interceptedHost,
+                                           interceptedPort: interceptedPort).0)
     }
 
     /// Who hears about a request to `host`: nobody when it is skipped.
@@ -208,7 +227,8 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
     }
 
     private func forward(context: ChannelHandlerContext, head: HTTPRequestHead, body: ByteBuffer?,
-                         stream: RequestBodyStream? = nil, localRule: MapLocalRule? = nil) {
+                         stream: RequestBodyStream? = nil, localRule: MapLocalRule? = nil,
+                         breakRule: BreakpointRule? = nil) {
         let scheme = interceptedHost == nil ? "http" : "https"
         let (absoluteURLString, host) = Self.resolveURL(head: head, scheme: scheme,
                                                         interceptedHost: interceptedHost, interceptedPort: interceptedPort)
@@ -265,6 +285,7 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
         let exchange = Exchange(flow: flow, channel: channel, events: events)
         let httpClient = self.httpClient
         let mapLocal = self.mapLocal
+        let breakpoints = breakRule == nil ? nil : self.breakpoints
         // The limit runs until the response starts. It covers waiting for a free
         // connection and sending the body, so a large upload needs longer.
         let timeout: TimeAmount = stream == nil ? .seconds(60) : .minutes(10)
@@ -272,10 +293,20 @@ final class ProxyConnectionHandler: ChannelDuplexHandler, RemovableChannelHandle
         let done = channel.eventLoop.makePromise(of: Void.self)
         running[flow.id] = Task { [request] in
             do {
-                let response = if let localRule, let mapLocal {
+                var request = request
+                var sent = PausedRequest(method: request.method.rawValue, url: request.url,
+                                         headers: requestHeaders, body: bodyData)
+                if let breakpoints, breakRule?.pausesRequest == true, stream == nil,
+                   (bodyData?.count ?? 0) <= breakpoints.bodyCap {
+                    (request, sent) = try await breakpoints.pause(request, body: bodyData, flow: flow, events: events)
+                }
+                var response = if let localRule, let mapLocal {
                     try mapLocal.response(for: localRule, method: request.method.rawValue)
                 } else {
                     try await httpClient.execute(request, timeout: timeout)
+                }
+                if let breakpoints, breakRule?.pausesResponse == true {
+                    response = try await breakpoints.pause(response, request: sent, flow: flow, events: events)
                 }
                 try await exchange.relay(response)
                 done.succeed()

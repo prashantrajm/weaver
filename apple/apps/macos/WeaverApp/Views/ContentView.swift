@@ -13,6 +13,7 @@ struct ContentView: View {
     @EnvironmentObject var controller: CaptureController
     @EnvironmentObject var marks: FlowMarks
     @EnvironmentObject var saved: SavedRequests
+    @EnvironmentObject var breakpoints: BreakpointStore
     @StateObject private var model = InspectorViewModel()
     @AppStorage("sidebar.width") private var sidebarWidth = 236.0
     @State private var dragStart: Double?
@@ -28,6 +29,12 @@ struct ContentView: View {
                              visibleCount: showsSaved ? savedGroups.reduce(0) { $0 + $1.requests.count } : visibleFlows.count,
                              totalCount: showsSaved ? saved.requests.count : controller.flows.count)
                 Hairline()
+                if !breakpoints.paused.isEmpty {
+                    PausedBanner(count: breakpoints.paused.count, isReviewing: controller.pausedEditor != nil,
+                                 review: { breakpoints.paused.first.map(controller.review) },
+                                 resumeAll: breakpoints.resumeAll)
+                    Hairline()
+                }
                 if let session = controller.session {
                     SessionBanner(session: session, isCapturing: controller.isRunning, close: controller.closeSession)
                     Hairline()
@@ -90,6 +97,9 @@ struct ContentView: View {
         .sheet(item: $controller.editor) { RequestEditorView(editor: $0) }
         .sheet(item: $controller.savedForm) { SavedRequestFormView(form: $0) }
         .sheet(item: $controller.mapLocalForm) { MapLocalRuleSheet(form: $0) }
+        .sheet(item: $controller.breakpointForm, onDismiss: controller.showNextPause) { BreakpointRuleSheet(form: $0) }
+        .sheet(item: $controller.pausedEditor, onDismiss: controller.showNextPause) { PausedEditorSheet(editor: $0) }
+        .onChange(of: breakpoints.paused) { controller.showNextPause() }
         .alert("Map Local", isPresented: Binding(get: { controller.mapLocalError != nil },
                                                  set: { if !$0 { controller.mapLocalError = nil } })) {
             Button("OK") {}

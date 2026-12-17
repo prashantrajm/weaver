@@ -8,6 +8,7 @@ public enum FlowPresentation {
     /// How a request ended, as a symbol and its color.
     public static func outcome(_ flow: Flow) -> (symbol: String, color: Color, label: String) {
         if flow.bypassed { return ("minus.circle", .inkFaint, "Not decrypted") }
+        if let stage = flow.breakpointStage { return ("pause.circle.fill", .caution, BreakpointPresentation.label(stage)) }
         if flow.blocked { return ("nosign", .danger, "Blocked") }
         if flow.tlsInterceptionFailed { return ("lock.circle.fill", .warning, "Pinned") }
         if flow.error != nil || GRPCPresentation.failure(flow) != nil { return ("xmark.circle.fill", .danger, "Failed") }
@@ -25,6 +26,7 @@ public enum FlowPresentation {
     public static func statusText(_ flow: Flow) -> (text: String, color: Color) {
         if flow.bypassed { return ("BYPASS", .inkMuted) }
         if flow.blocked { return ("BLOCKED", .danger) }
+        if flow.breakpointStage != nil { return ("PAUSED", .caution) }
         if flow.tlsInterceptionFailed { return ("PINNED", .warning) }
         if let status = GRPCPresentation.failure(flow) { return (status.name, GRPCPresentation.statusColor(status)) }
         if let code = flow.statusCode { return ("\(code)", statusCodeColor(code)) }

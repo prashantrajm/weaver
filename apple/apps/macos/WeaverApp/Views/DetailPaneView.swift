@@ -6,6 +6,7 @@ import InspectorKit
 /// content-aware pretty-printing (M1.3).
 struct DetailPaneView: View {
     @EnvironmentObject var controller: CaptureController
+    @EnvironmentObject var breakpoints: BreakpointStore
     let flow: Flow?
     var isSaved = false
 
@@ -83,6 +84,18 @@ struct DetailPaneView: View {
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
                     .lineLimit(1)
             }
+            if flow.breakpointStage != nil {
+                Button("Paused", systemImage: "pause.circle.fill") {
+                    breakpoints.pausedHit(forFlow: flow.id).map(controller.review)
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.caution)
+                .help("Held at a breakpoint. Click to edit it and let it go on.")
+            } else if flow.breakpointEdited {
+                Label("Edited", systemImage: "pencil.circle.fill")
+                    .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.caution)
+                    .help("Changed at a breakpoint before it went on")
+            }
             if let file = flow.mapLocalFile {
                 Label("Local", systemImage: "doc.fill")
                     .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.violet)
@@ -124,6 +137,9 @@ struct DetailPaneView: View {
                 .menuStyle(.borderlessButton)
                 .fixedSize()
                 .help("Send this request again")
+            }
+            if flow.canBreak {
+                BreakpointMenu(flow: flow)
             }
             if flow.canMapLocal {
                 Button("Map Local", systemImage: "arrow.down.doc") { controller.mapLocal(flow) }

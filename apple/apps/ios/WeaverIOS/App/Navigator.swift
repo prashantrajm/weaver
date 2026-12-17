@@ -7,6 +7,7 @@ enum Route: Hashable {
     case certificates, setupGuide, wifiProxy
     case hostList(IOSCaptureStore.RuleList)
     case mapLocal
+    case breakpoints
 }
 
 /// Which section is showing and what is pushed in each.
@@ -71,6 +72,7 @@ extension View {
             case .hostList(let list): HostListScreen(list: list)
             case .wifiProxy: WiFiProxyScreen()
             case .mapLocal: MapLocalScreen()
+            case .breakpoints: BreakpointsScreen()
             }
         }
     }

@@ -69,6 +69,9 @@ final class IOSCaptureStore: ObservableObject {
 
     /// Files live in the App Group, where the tunnel can read them.
     let mapLocal: MapLocalStore
+    /// Pauses come from the tunnel through the App Group, and from the in-app
+    /// proxy directly.
+    let breakpoints: BreakpointStore
 
     /// Settings store shared with the tunnel extension (nil without the
     /// App Group entitlement, e.g. in SwiftUI previews).
@@ -83,6 +86,14 @@ final class IOSCaptureStore: ObservableObject {
         ) { rules in
             settings?.mapLocalRules = rules
             SharedCaptureSettings.post(SharedCaptureSettings.changedNotification)
+        }
+        breakpoints = BreakpointStore(breakpoints: hostFilter.breakpoints,
+                                      rules: settings?.breakpointRules ?? []) { rules in
+            settings?.breakpointRules = rules
+            SharedCaptureSettings.post(SharedCaptureSettings.changedNotification)
+        }
+        if let directory = AppGroup.breakpointsURL {
+            breakpoints.attach(SharedBreakpoints(directory: directory))
         }
         isRecording = settings?.isRecording ?? true
         blockHTTP3 = settings?.blockHTTP3 ?? HTTP3Policy.blockHTTP3.value

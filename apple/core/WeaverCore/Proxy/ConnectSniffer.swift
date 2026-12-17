@@ -128,7 +128,8 @@ final class ConnectSniffer: ChannelInboundHandler, RemovableChannelHandler {
 
             ServerPipeline.configureAfterTLS(
                 channel: context.channel, host: host, port: port,
-                ca: ca, events: events, httpClient: httpClient, mapLocal: filter?.mapLocal
+                ca: ca, events: events, httpClient: httpClient, mapLocal: filter?.mapLocal,
+                breakpoints: filter?.breakpoints
             ).whenComplete { [weak self] result in
                 guard let self else { return }
                 switch result {
