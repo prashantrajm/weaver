@@ -49,6 +49,9 @@ struct SettingsScreen: View {
                         link(.hostList(.allow), "Allow List", icon: "checkmark.circle",
                              value: store.allowList.isEmpty ? nil : "Only \(store.allowList.count)",
                              valueColor: store.allowList.isEmpty ? .inkMuted : .warning)
+                        link(.mapLocal, "Map Local", icon: "arrow.down.doc",
+                             value: store.mapLocal.enabledCount == 0 ? nil : "\(store.mapLocal.enabledCount) on",
+                             valueColor: store.mapLocal.enabledCount == 0 ? .inkMuted : .violet)
                         link(.wifiProxy, "Wi-Fi Proxy", icon: "wifi", value: store.isRunning ? "On" : "Off")
                         if store.flows.isEmpty {
                             PanelRow("Export Session as HAR", icon: "square.and.arrow.up", subtitle: "Capture some traffic first")

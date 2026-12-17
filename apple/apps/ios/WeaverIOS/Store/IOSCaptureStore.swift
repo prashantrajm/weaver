@@ -67,12 +67,23 @@ final class IOSCaptureStore: ObservableObject {
 
     enum RuleList { case bypass, block, allow }
 
+    /// Files live in the App Group, where the tunnel can read them.
+    let mapLocal: MapLocalStore
+
     /// Settings store shared with the tunnel extension (nil without the
     /// App Group entitlement, e.g. in SwiftUI previews).
     private let sharedSettings = AppGroup.identifier.flatMap(SharedCaptureSettings.init(appGroup:))
 
     init() {
         let settings = sharedSettings
+        mapLocal = MapLocalStore(
+            mapLocal: hostFilter.mapLocal,
+            directory: AppGroup.mapLocalURL ?? URL.applicationSupportDirectory.appending(path: "Map Local"),
+            rules: settings?.mapLocalRules ?? []
+        ) { rules in
+            settings?.mapLocalRules = rules
+            SharedCaptureSettings.post(SharedCaptureSettings.changedNotification)
+        }
         isRecording = settings?.isRecording ?? true
         blockHTTP3 = settings?.blockHTTP3 ?? HTTP3Policy.blockHTTP3.value
         skipAppleServices = settings?.skipAppleServices ?? true
