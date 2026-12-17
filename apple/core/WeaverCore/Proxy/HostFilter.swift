@@ -9,6 +9,8 @@ import Foundation
 /// - **Allow**: when not empty, only matching hosts (or, on macOS, apps) are
 ///   captured. Everything else passes through untouched and unrecorded.
 /// - **Map Local**: answer matching URLs with a local file (see `MapLocal`).
+/// - **Breakpoints**: hold matching requests or responses for editing (see
+///   `Breakpoints`).
 ///
 /// Host patterns match either an exact host (`api.example.com`) or a wildcard
 /// suffix (`*.example.com`, which also matches the apex `example.com`). App
@@ -22,6 +24,7 @@ public final class HostFilter: @unchecked Sendable {
     private var allowApps: [String] = []
     private var isSkippingApple: Bool
     public let mapLocal = MapLocal()
+    public let breakpoints = Breakpoints()
 
     public init(bypass: [String] = [], skipsAppleServices: Bool = false) {
         isSkippingApple = skipsAppleServices

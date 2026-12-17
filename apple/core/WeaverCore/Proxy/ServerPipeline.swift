@@ -18,7 +18,8 @@ enum ServerPipeline {
         ca: CertificateAuthority,
         events: ProxyEventHandler?,
         httpClient: HTTPClient,
-        mapLocal: MapLocal? = nil
+        mapLocal: MapLocal? = nil,
+        breakpoints: Breakpoints? = nil
     ) -> EventLoopFuture<Void> {
         channel.configureHTTP2SecureUpgrade(
             h2ChannelConfigurator: { h2Channel in
@@ -37,7 +38,7 @@ enum ServerPipeline {
                             ProxyConnectionHandler(
                                 ca: ca, events: events, httpClient: httpClient,
                                 interceptedHost: host, interceptedPort: port,
-                                httpVersionLabel: "HTTP/2", mapLocal: mapLocal
+                                httpVersionLabel: "HTTP/2", mapLocal: mapLocal, breakpoints: breakpoints
                             )
                         )
                     }
@@ -45,7 +46,7 @@ enum ServerPipeline {
             },
             http1ChannelConfigurator: { h1Channel in
                 configureHTTP1(channel: h1Channel, host: host, port: port,
-                               ca: ca, events: events, httpClient: httpClient, mapLocal: mapLocal)
+                               ca: ca, events: events, httpClient: httpClient, mapLocal: mapLocal, breakpoints: breakpoints)
             }
         )
     }
@@ -57,7 +58,8 @@ enum ServerPipeline {
         ca: CertificateAuthority,
         events: ProxyEventHandler?,
         httpClient: HTTPClient,
-        mapLocal: MapLocal? = nil
+        mapLocal: MapLocal? = nil,
+        breakpoints: Breakpoints? = nil
     ) -> EventLoopFuture<Void> {
         do {
             let sync = channel.pipeline.syncOperations
@@ -70,7 +72,7 @@ enum ServerPipeline {
                 ProxyConnectionHandler(
                     ca: ca, events: events, httpClient: httpClient,
                     interceptedHost: host, interceptedPort: port,
-                    httpVersionLabel: "HTTP/1.1", mapLocal: mapLocal
+                    httpVersionLabel: "HTTP/1.1", mapLocal: mapLocal, breakpoints: breakpoints
                 ),
                 name: "proxy-handler"
             )

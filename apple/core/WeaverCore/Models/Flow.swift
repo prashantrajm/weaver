@@ -9,11 +9,11 @@ public final class Flow: Identifiable, @unchecked Sendable {
     public let startedAt: Date
 
     // Request
-    public let method: String
-    public let url: URL
-    public let scheme: String
-    public let host: String
-    public let path: String
+    public var method: String
+    public var url: URL
+    public var scheme: String
+    public var host: String
+    public var path: String
     public var requestHeaders: [HTTPHeader]
     /// Locked: a streaming call's bodies grow on the proxy's event loop while
     /// the UI reads them.
@@ -68,6 +68,10 @@ public final class Flow: Identifiable, @unchecked Sendable {
     public var blocked: Bool = false
     /// Answered with this file instead of the server (see `MapLocal`).
     public var mapLocalFile: String?
+    /// Held at a breakpoint right now, waiting for the user.
+    public var breakpointStage: BreakpointStage?
+    /// Changed by the user at a breakpoint before it went on.
+    public var breakpointEdited: Bool = false
     /// Sent by Weaver itself from the request editor (see `RequestDraft`),
     /// not captured from an app.
     public var isReplay: Bool = false
@@ -338,4 +342,22 @@ public enum FlowKind: String, CaseIterable, Sendable {
     case document = "Document"
     case media = "Media"
     case other = "Other"
+}
+
+extension Flow {
+    /// The request as sent after it was edited at a breakpoint.
+    func applyEdit(_ request: PausedRequest) {
+        breakpointEdited = true
+        method = request.method
+        if let edited = URL(string: request.url) {
+            url = edited
+            scheme = edited.scheme ?? scheme
+            host = edited.host ?? host
+            var path = edited.path.isEmpty ? "/" : edited.path
+            if let query = edited.query { path += "?\(query)" }
+            self.path = path
+        }
+        requestHeaders = request.headers
+        requestBody = request.body
+    }
 }
