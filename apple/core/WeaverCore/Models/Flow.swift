@@ -66,6 +66,8 @@ public final class Flow: Identifiable, @unchecked Sendable {
     /// The host is on the block list: the proxy refused it and nothing was
     /// sent on.
     public var blocked: Bool = false
+    /// Answered with this file instead of the server (see `MapLocal`).
+    public var mapLocalFile: String?
     /// Sent by Weaver itself from the request editor (see `RequestDraft`),
     /// not captured from an app.
     public var isReplay: Bool = false

@@ -89,6 +89,13 @@ struct ContentView: View {
         }
         .sheet(item: $controller.editor) { RequestEditorView(editor: $0) }
         .sheet(item: $controller.savedForm) { SavedRequestFormView(form: $0) }
+        .sheet(item: $controller.mapLocalForm) { MapLocalRuleSheet(form: $0) }
+        .alert("Map Local", isPresented: Binding(get: { controller.mapLocalError != nil },
+                                                 set: { if !$0 { controller.mapLocalError = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(controller.mapLocalError ?? "")
+        }
         .alert("Saved Requests", isPresented: Binding(get: { saved.errorMessage != nil },
                                                       set: { if !$0 { saved.errorMessage = nil } })) {
             Button("OK") {}

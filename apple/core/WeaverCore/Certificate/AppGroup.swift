@@ -27,4 +27,9 @@ public enum AppGroup {
     public static var captureURL: URL? {
         containerURL?.appendingPathComponent("Capture", isDirectory: true)
     }
+
+    /// Files that Map Local rules answer with.
+    public static var mapLocalURL: URL? {
+        containerURL?.appendingPathComponent("Map Local", isDirectory: true)
+    }
 }

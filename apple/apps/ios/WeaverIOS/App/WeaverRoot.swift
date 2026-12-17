@@ -51,6 +51,7 @@ public struct WeaverRootView: View {
         .environmentObject(store)
         .environmentObject(store.marks)
         .environmentObject(store.saved)
+        .environmentObject(store.mapLocal)
         .modifier(SavedRequestsAlert(saved: store.saved))
         .environmentObject(inspector)
         .environmentObject(captures)

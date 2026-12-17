@@ -13,12 +13,15 @@ struct FlowDetailScreen: View {
     @EnvironmentObject var store: IOSCaptureStore
     @EnvironmentObject var inspector: InspectorViewModel
     @EnvironmentObject var marks: FlowMarks
+    @EnvironmentObject var mapLocalStore: MapLocalStore
 
     @State private var currentID: Flow.ID
     @State private var side: Side = .response
     /// The flow whose request is open in the editor sheet.
     @State private var editing: Flow?
     @State private var editingNote: Flow?
+    @State private var mapLocalForm: MapLocalForm?
+    @State private var mapLocalError: String?
     @State private var saving: SavedRequestForm?
     /// Shown instead of a captured flow.
     private let saved: Flow?
@@ -120,6 +123,21 @@ struct FlowDetailScreen: View {
         }
         .sheet(item: $saving) { SavedRequestSheet(form: $0) }
         .sheet(item: $editingNote) { NoteEditorSheet(flow: $0) }
+        .sheet(item: $mapLocalForm) { MapLocalRuleSheet(form: $0) }
+        .alert("Map Local", isPresented: Binding(get: { mapLocalError != nil },
+                                                 set: { if !$0 { mapLocalError = nil } })) {
+            Button("OK") {}
+        } message: {
+            Text(mapLocalError ?? "")
+        }
+    }
+
+    private func mapLocal(_ flow: Flow) {
+        do {
+            mapLocalForm = MapLocalForm(rule: try mapLocalStore.addRule(from: flow), isNew: true)
+        } catch {
+            mapLocalError = "Couldn't save the response: \(error.localizedDescription)"
+        }
     }
 
     private func moreMenu(_ flow: Flow) -> some View {
@@ -141,6 +159,9 @@ struct FlowDetailScreen: View {
                 Section {
                     ReplayMenuItems(resend: { resend(flow) }, edit: { editing = flow })
                 }
+            }
+            if flow.canMapLocal {
+                Button("Map Local…", systemImage: "arrow.down.doc") { mapLocal(flow) }
             }
             if !flow.bypassed {
                 Section { CopyAsMenuItems(flow: flow) }
@@ -256,6 +277,13 @@ private struct OverviewHeader: View {
                     .font(.footnote)
                     .foregroundStyle(.danger)
                     .textSelection(.enabled)
+            }
+
+            if let file = flow.mapLocalFile, flow.error == nil {
+                Label("Answered by Map Local with \((file as NSString).lastPathComponent). The server wasn't contacted.",
+                      systemImage: "arrow.down.doc")
+                    .font(.footnote)
+                    .foregroundStyle(.violet)
             }
 
             if flow.isReplay {

@@ -83,6 +83,11 @@ struct DetailPaneView: View {
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
                     .lineLimit(1)
             }
+            if let file = flow.mapLocalFile {
+                Label("Local", systemImage: "doc.fill")
+                    .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.violet)
+                    .help("Answered by Map Local with \(file); the server wasn't contacted")
+            }
             Text(flow.url.absoluteString)
                 .font(.system(size: 11)).foregroundStyle(.inkMuted)
                 .lineLimit(1).truncationMode(.middle)
@@ -119,6 +124,11 @@ struct DetailPaneView: View {
                 .menuStyle(.borderlessButton)
                 .fixedSize()
                 .help("Send this request again")
+            }
+            if flow.canMapLocal {
+                Button("Map Local", systemImage: "arrow.down.doc") { controller.mapLocal(flow) }
+                    .buttonStyle(.icon)
+                    .help("Answer this URL with a local copy of the response from now on")
             }
             if !flow.bypassed {
                 CopyAsMenu(flow: flow)

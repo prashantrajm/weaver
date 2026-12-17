@@ -145,6 +145,10 @@ struct TrafficListView: View {
                     Button("Edit and Resend…") { controller.edit(flow) }
                     Divider()
                 }
+                if flow.canMapLocal {
+                    Button("Map Local…") { controller.mapLocal(flow) }
+                    Divider()
+                }
                 if !flow.bypassed {
                     Menu("Copy as") {
                         CopyAsMenuItems(flow: flow)
@@ -181,6 +185,7 @@ struct TrafficListView: View {
         if flow.blocked { return "Refused (host on block list)" }
         if flow.tlsInterceptionFailed { return "Client rejected our certificate — likely pinning or CA not trusted on the device" }
         if let status = GRPCPresentation.failure(flow) { return status.message ?? "gRPC status \(status.code)" }
+        if let file = flow.mapLocalFile, flow.error == nil { return "Answered by Map Local with \(file)" }
         return flow.error ?? ""
     }
 }

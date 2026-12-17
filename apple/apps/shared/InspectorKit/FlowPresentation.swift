@@ -12,6 +12,7 @@ public enum FlowPresentation {
         if flow.tlsInterceptionFailed { return ("lock.circle.fill", .warning, "Pinned") }
         if flow.error != nil || GRPCPresentation.failure(flow) != nil { return ("xmark.circle.fill", .danger, "Failed") }
         if flow.completedAt == nil { return ("circle.dotted", .caution, "In flight") }
+        if flow.mapLocalFile != nil { return ("doc.fill", .violet, "Mapped to a local file") }
         switch flow.statusCode ?? 200 {
         case 300..<400: return ("arrow.right.circle.fill", .info, "Redirect")
         case 400..<500: return ("exclamationmark.circle.fill", .warning, "Client error")

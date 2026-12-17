@@ -34,6 +34,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     override func startTunnel(options: [String: NSObject]?,
                               completionHandler: @escaping (Error?) -> Void) {
         log.log("startTunnel")
+        filter.mapLocal.directory = AppGroup.mapLocalURL
         Self.apply(self.settings, filter: filter, isRecording: isRecording)
 
         // Start the in-extension MITM proxy; :443 connections are decrypted

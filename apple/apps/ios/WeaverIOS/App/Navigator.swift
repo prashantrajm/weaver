@@ -6,6 +6,7 @@ import InspectorKit
 enum Route: Hashable {
     case certificates, setupGuide, wifiProxy
     case hostList(IOSCaptureStore.RuleList)
+    case mapLocal
 }
 
 /// Which section is showing and what is pushed in each.
@@ -69,6 +70,7 @@ extension View {
             case .setupGuide: SetupGuideScreen()
             case .hostList(let list): HostListScreen(list: list)
             case .wifiProxy: WiFiProxyScreen()
+            case .mapLocal: MapLocalScreen()
             }
         }
     }
