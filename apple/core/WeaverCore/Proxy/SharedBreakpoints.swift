@@ -22,11 +22,17 @@ public final class SharedBreakpoints: @unchecked Sendable {
 
     /// Relay `breakpoints` through the shared files until the returned
     /// observation is released. Leftovers from an earlier run are cleared.
-    public func serve(_ breakpoints: Breakpoints, queue: DispatchQueue) -> SharedCaptureSettings.Observation? {
+    /// `onChange` gets the waiting pauses on `queue` after each publish.
+    public func serve(_ breakpoints: Breakpoints, queue: DispatchQueue,
+                      onChange: (@Sendable ([BreakpointHit]) -> Void)? = nil) -> SharedCaptureSettings.Observation? {
         try? FileManager.default.removeItem(at: decisionsURL)
         publish([])
+        onChange?([])
         breakpoints.observe { [weak self] hits in
-            queue.async { self?.publish(hits) }
+            queue.async {
+                self?.publish(hits)
+                onChange?(hits)
+            }
         }
         return SharedCaptureSettings.observe(Self.decidedNotification, queue: queue) { [weak self] in
             guard let self else { return }

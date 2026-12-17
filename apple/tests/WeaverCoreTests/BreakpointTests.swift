@@ -322,7 +322,8 @@ final class SharedBreakpointsTests: XCTestCase {
         let app = SharedBreakpoints(directory: directory)
         let breakpoints = Breakpoints()
         let queue = DispatchQueue(label: "test.breakpoints")
-        let observation = tunnel.serve(breakpoints, queue: queue)
+        let seen = Seen()
+        let observation = tunnel.serve(breakpoints, queue: queue) { seen.record($0) }
         XCTAssertNotNil(observation)
 
         let hit = BreakpointHit(flowID: UUID(), stage: .request,
@@ -330,6 +331,7 @@ final class SharedBreakpointsTests: XCTestCase {
         let task = Task { await breakpoints.pause(hit) }
         for _ in 0..<100 where app.paused().isEmpty { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(app.paused(), [hit])
+        XCTAssertEqual(seen.last, [hit])
 
         var edited = hit
         edited.request.url = "http://b.test/"
@@ -338,6 +340,30 @@ final class SharedBreakpointsTests: XCTestCase {
         XCTAssertEqual(decision, .resume(edited))
         for _ in 0..<100 where !app.paused().isEmpty { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(app.paused(), [])
+        queue.sync {}
+        XCTAssertEqual(seen.last, [])
         withExtendedLifetime(observation) {}
     }
+
+    func testAlertNamesThePause() {
+        var hit = BreakpointHit(flowID: UUID(), stage: .request,
+                                request: PausedRequest(method: "POST", url: "https://api.test/v1/items?page=2",
+                                                       headers: [], body: nil))
+        XCTAssertEqual(PauseAlert.title(for: hit), "Request paused")
+        XCTAssertEqual(PauseAlert.body(for: hit), "POST api.test/v1/items")
+        XCTAssertEqual(PauseAlert.pauseID(in: PauseAlert.userInfo(for: hit)), hit.id)
+
+        hit.stage = .response
+        hit.response = PausedResponse(statusCode: 404, headers: [], body: nil)
+        XCTAssertEqual(PauseAlert.title(for: hit), "Response paused")
+        XCTAssertEqual(PauseAlert.body(for: hit), "404 · POST api.test/v1/items")
+        XCTAssertNil(PauseAlert.pauseID(in: [:]))
+    }
+}
+
+private final class Seen: @unchecked Sendable {
+    private let lock = NSLock()
+    private var hits: [BreakpointHit]?
+    var last: [BreakpointHit]? { lock.withLock { hits } }
+    func record(_ hits: [BreakpointHit]) { lock.withLock { self.hits = hits } }
 }
