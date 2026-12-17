@@ -8,12 +8,14 @@ import UniformTypeIdentifiers
 struct ProxyToolbar: View {
     @EnvironmentObject var controller: CaptureController
     @EnvironmentObject var mapLocal: MapLocalStore
+    @EnvironmentObject var breakpoints: BreakpointStore
     @ObservedObject var model: InspectorViewModel
     let visibleCount: Int
     let totalCount: Int
 
     @State private var showRules = false
     @State private var showMapLocal = false
+    @State private var showBreakpoints = false
     @State private var isExporting = false
     @FocusState private var isSearchFocused: Bool
 
@@ -57,6 +59,16 @@ struct ProxyToolbar: View {
                     MapLocalListView { showMapLocal = false }
                         .environmentObject(controller)
                         .environmentObject(mapLocal)
+                }
+            Button("Breakpoints", systemImage: "pause.circle") { showBreakpoints = true }
+                .buttonStyle(.icon(isOn: breakpoints.enabledCount > 0))
+                .help(breakpoints.enabledCount > 0
+                      ? "\(breakpoints.enabledCount) breakpoints stop matching requests"
+                      : "Pause matching requests or responses to edit them")
+                .popover(isPresented: $showBreakpoints, arrowEdge: .bottom) {
+                    BreakpointListView { showBreakpoints = false }
+                        .environmentObject(controller)
+                        .environmentObject(breakpoints)
                 }
             Button("Clear", systemImage: "trash", action: controller.clear)
                 .buttonStyle(.icon)

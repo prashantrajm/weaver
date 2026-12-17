@@ -147,6 +147,11 @@ struct TrafficListView: View {
                 }
                 if flow.canMapLocal {
                     Button("Map Local…") { controller.mapLocal(flow) }
+                }
+                if flow.canBreak {
+                    Menu("Breakpoint") { BreakpointMenuItems(flow: flow) }
+                }
+                if flow.canMapLocal || flow.canBreak {
                     Divider()
                 }
                 if !flow.bypassed {

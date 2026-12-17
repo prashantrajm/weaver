@@ -101,6 +101,12 @@ final class CaptureController: ObservableObject {
     @Published var mapLocalForm: MapLocalForm?
     @Published var mapLocalError: String?
 
+    let breakpoints: BreakpointStore
+    /// The breakpoint rule open in the editor.
+    @Published var breakpointForm: BreakpointForm?
+    /// The pause being reviewed.
+    @Published var pausedEditor: PausedEditor?
+
     enum RuleList: CaseIterable {
         case bypass, block, allow, allowApps
 
@@ -134,12 +140,18 @@ final class CaptureController: ObservableObject {
                                  rules: rules) { rules in
             UserDefaults.standard.set(try? JSONEncoder().encode(rules), forKey: Self.mapLocalKey)
         }
+        let breakpointRules = UserDefaults.standard.data(forKey: Self.breakpointsKey)
+            .flatMap { try? JSONDecoder().decode([BreakpointRule].self, from: $0) } ?? []
+        breakpoints = BreakpointStore(breakpoints: hostFilter.breakpoints, rules: breakpointRules) { rules in
+            UserDefaults.standard.set(try? JSONEncoder().encode(rules), forKey: Self.breakpointsKey)
+        }
         hostFilter.skipsAppleServices = skipAppleServices
         hostFilter.replaceBlock(with: blockList)
         hostFilter.replaceAllow(hosts: allowList, apps: allowedApps)
     }
 
     private static let mapLocalKey = "mapLocalRules"
+    private static let breakpointsKey = "breakpointRules"
 
     /// Loads (or generates) the CA off the main thread. Keychain access can
     /// block on a system prompt, so this must not run during view/window init.
@@ -356,6 +368,34 @@ final class CaptureController: ObservableObject {
     }
 
     func editMapLocal(_ rule: MapLocalRule) { mapLocalForm = MapLocalForm(rule: rule, isNew: false) }
+
+    // MARK: - Breakpoints
+
+    /// Stop `flow`'s method and URL from now on, and open the new rule.
+    func addBreakpoint(for flow: Flow, request: Bool, response: Bool) {
+        let rule = BreakpointStore.rule(for: flow, request: request, response: response)
+        breakpoints.save(rule)
+        breakpointForm = BreakpointForm(rule: rule, isNew: true)
+    }
+
+    func review(_ hit: BreakpointHit) {
+        shownPauses.insert(hit.id)
+        pausedEditor = PausedEditor(hit: hit)
+    }
+
+    /// Pauses already opened once; put aside, they wait for the banner.
+    private var shownPauses: Set<UUID> = []
+
+    /// Open the oldest new pause when nothing else is on screen, and close
+    /// one that ended elsewhere (the app gave up on it).
+    func showNextPause() {
+        let waiting = Set(breakpoints.paused.map(\.id))
+        shownPauses.formIntersection(waiting)
+        if let editor = pausedEditor, !waiting.contains(editor.id) { pausedEditor = nil }
+        guard pausedEditor == nil, editor == nil, savedForm == nil, mapLocalForm == nil, breakpointForm == nil,
+              let next = breakpoints.paused.first(where: { !shownPauses.contains($0.id) }) else { return }
+        review(next)
+    }
 
     // MARK: - System proxy (this Mac)
 
