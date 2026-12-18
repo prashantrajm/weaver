@@ -326,6 +326,17 @@ final class IOSCaptureStore: ObservableObject {
     }
 
     /// Tell the tunnel extension to re-read the shared settings.
+    /// Starting capture always records, so a pause left on from before can't
+    /// quietly keep new requests out.
+    func startCapture(_ tunnel: TunnelController) async {
+        isRecording = true
+        await tunnel.start()
+    }
+
+    func toggleCapture(_ tunnel: TunnelController) async {
+        if tunnel.isActive { tunnel.stop() } else { await startCapture(tunnel) }
+    }
+
     private func publishSettings() {
         SharedCaptureSettings.post(SharedCaptureSettings.changedNotification)
     }

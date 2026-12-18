@@ -80,7 +80,7 @@ struct VPNCard: View {
             Button {
                 busy = true
                 Task {
-                    if on { tunnel.stop() } else { await tunnel.start() }
+                    if on { tunnel.stop() } else { await store.startCapture(tunnel) }
                     busy = false
                 }
             } label: {

@@ -136,7 +136,7 @@ struct SettingsScreen: View {
             get: { tunnel.isActive },
             set: { newValue in
                 guard newValue != tunnel.isActive else { return }
-                Task { await tunnel.toggle() }
+                Task { await store.toggleCapture(tunnel) }
             }
         )
     }

@@ -22,7 +22,8 @@ struct TrafficScreen: View {
             content
                 .screen("Traffic", subtitle: subtitle, isRoot: true,
                         search: ScreenSearch(text: $inspector.searchText, prompt: "Search requests",
-                                             scope: $inspector.searchScope)) {
+                                             scope: $inspector.searchScope,
+                                             activation: navigator.searchActivation(.traffic))) {
                     RoundButton("New Request", systemImage: "square.and.pencil") { isComposing = true }
                     moreMenu
                 } accessory: {
