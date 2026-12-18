@@ -19,7 +19,8 @@ struct SavedRequestsScreen: View {
         NavigationStack(path: $navigator.saved) {
             list
                 .screen("Saved", subtitle: saved.requests.isEmpty ? nil : subtitle, isRoot: true,
-                        search: ScreenSearch(text: $query, prompt: "Search saved requests")) {
+                        search: ScreenSearch(text: $query, prompt: "Search saved requests",
+                                             activation: navigator.searchActivation(.saved))) {
                     RoundButton("New Folder", systemImage: "folder.badge.plus") { editFolder(.new, name: "") }
                 }
                 .navigationDestination(for: SavedRequest.ID.self) { SavedRequestDetail(id: $0) }

@@ -6,6 +6,8 @@ struct ScreenSearch {
     @Binding var text: String
     let prompt: String
     var scope: Binding<FlowSearchScope>?
+    /// Changes when something outside the bar asks for the search field.
+    var activation = 0
 }
 
 /// Weaver's own top bar in place of the navigation bar: title, round actions,
@@ -31,6 +33,10 @@ private struct ScreenChrome<Trailing: View, Accessory: View>: ViewModifier {
             .toolbar(.hidden, for: .navigationBar)
             .background { BackSwipe().frame(width: 0, height: 0) }
             .onAppear { isSearching = isSearching || !(search?.text.isEmpty ?? true) }
+            .onChange(of: search?.activation) { _, _ in
+                withAnimation(.snappy(duration: 0.22)) { isSearching = true }
+                isFocused = true
+            }
             .onChange(of: search?.text) { _, text in
                 if let text, !text.isEmpty { isSearching = true }
             }
@@ -65,7 +71,8 @@ private struct ScreenChrome<Trailing: View, Accessory: View>: ViewModifier {
                     }
                     .padding(.leading, isRoot ? 4 : 2)
                     Spacer(minLength: 4)
-                    if search != nil {
+                    // A root screen's search lives in the dock.
+                    if search != nil, !isRoot {
                         RoundButton("Search", systemImage: "magnifyingglass") {
                             withAnimation(.snappy(duration: 0.22)) { isSearching = true }
                             isFocused = true

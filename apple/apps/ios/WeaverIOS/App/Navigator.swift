@@ -37,6 +37,8 @@ final class Navigator: ObservableObject {
     @Published var saved = NavigationPath()
     @Published var settings = NavigationPath()
     @Published var isMenuOpen = false
+    /// Bumped by the dock's search button; the section's screen opens its search.
+    @Published private(set) var searchRequests: [Section: Int] = [:]
 
     /// The dock gives its place up to the pushed screen's own bar.
     var isAtRoot: Bool {
@@ -46,6 +48,14 @@ final class Navigator: ObservableObject {
         case .settings: return settings.isEmpty
         }
     }
+
+    var canSearch: Bool { section != .settings && isAtRoot }
+
+    func requestSearch() {
+        searchRequests[section, default: 0] += 1
+    }
+
+    func searchActivation(_ section: Section) -> Int { searchRequests[section, default: 0] }
 
     func show(_ section: Section) {
         self.section = section
