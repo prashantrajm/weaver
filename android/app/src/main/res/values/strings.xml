@@ -79,7 +79,7 @@
     <string name="cert_unknown">Found in Android’s certificate store. The source is unknown.</string>
     <string name="cert_absent">No matching certificate found in Android’s certificate store.</string>
     <string name="cert_unavailable">Weaver could not check Android’s certificate store.</string>
-    <string name="cert_create_hint">Creating a certificate makes a signing key in Android Keystore. The key stays on this device and cannot be exported. HTTPS inspection is not available yet.</string>
+    <string name="cert_create_hint">Creating a certificate makes a signing key in Android Keystore. The key stays on this device and cannot be exported.</string>
     <string name="cert_key_missing">The signing key for this certificate is gone. This usually follows a reinstall or cleared app data.</string>
     <string name="cert_file_missing">A signing key exists, but its certificate file is missing.</string>
     <string name="cert_key_mismatch">The certificate does not match the signing key.</string>
