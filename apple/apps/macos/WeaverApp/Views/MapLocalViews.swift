@@ -7,12 +7,14 @@ import InspectorKit
 struct MapLocalListView: View {
     @EnvironmentObject var controller: CaptureController
     @EnvironmentObject var store: MapLocalStore
-    let close: () -> Void
+    var close: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Map Local").font(.system(size: 13, weight: .semibold))
+                if close != nil {
+                    Text("Map Local").font(.system(size: 13, weight: .semibold))
+                }
                 Spacer()
                 Button("Add Rule", systemImage: "plus") { open(.blank()) }
                     .buttonStyle(.pill)
@@ -37,14 +39,14 @@ struct MapLocalListView: View {
                 .frame(minHeight: 120, maxHeight: 280)
             }
 
-            HStack {
-                Spacer()
-                Button("Done", action: close).keyboardShortcut(.defaultAction).buttonStyle(.pill(.primary))
+            if let close {
+                HStack {
+                    Spacer()
+                    Button("Done", action: close).keyboardShortcut(.defaultAction).buttonStyle(.pill(.primary))
+                }
             }
         }
-        .padding(16)
-        .frame(width: 460)
-        .background(Color.floating.padding(-80))
+        .popoverChrome(width: 460, isEmbedded: close == nil)
     }
 
     private func row(_ rule: MapLocalRule) -> some View {
@@ -77,7 +79,7 @@ struct MapLocalListView: View {
 
     /// The sheet can't open while the popover is still on screen.
     private func open(_ form: MapLocalForm) {
-        close()
+        close?()
         Task { @MainActor in controller.mapLocalForm = form }
     }
 }

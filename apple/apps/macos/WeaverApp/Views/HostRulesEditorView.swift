@@ -7,6 +7,7 @@ struct HostRulesEditorView: View {
     @EnvironmentObject var controller: CaptureController
     @Environment(\.dismiss) private var dismiss
     @State var tab: Tab = .bypass
+    var isEmbedded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -31,14 +32,14 @@ struct HostRulesEditorView: View {
                                emptyText: "No apps listed.", icon: "app")
             }
 
-            HStack {
-                Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.pill(.primary))
+            if !isEmbedded {
+                HStack {
+                    Spacer()
+                    Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.pill(.primary))
+                }
             }
         }
-        .padding(16)
-        .frame(width: 420)
-        .background(Color.floating.padding(-80))
+        .popoverChrome(width: 420, isEmbedded: isEmbedded)
     }
 
     private func title(_ tab: Tab) -> String {
