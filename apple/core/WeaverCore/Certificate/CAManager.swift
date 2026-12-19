@@ -132,41 +132,89 @@ public final class CAManager: @unchecked Sendable {
     // MARK: - System trust (macOS)
 
     #if os(macOS)
-    /// Install + trust the CA in the System keychain. Prompts for admin auth.
-    /// Returns true on success.
+    /// Adds the CA to the login keychain and marks it trusted for SSL in the
+    /// user trust domain. macOS shows its own confirmation dialog for the trust
+    /// change; it refuses the change from a root shell with no UI, which is why
+    /// `security add-trusted-cert` via `osascript … with administrator
+    /// privileges` imported the certificate but left it untrusted.
+    /// Returns true when the CA verifies as trusted afterwards.
     @discardableResult
     public func installAndTrust() throws -> Bool {
-        let pemPath = certificatePEMURL.path
-        // `security add-trusted-cert` into the System keychain requires admin.
-        let script = """
-        do shell script "security add-trusted-cert -d -r trustRoot -p ssl -k /Library/Keychains/System.keychain \\"\(pemPath)\\"" with administrator privileges
-        """
-        return runOSAScript(script)
+        let certificate = try secCertificate()
+        let add = SecItemAdd([
+            kSecClass as String: kSecClassCertificate,
+            kSecValueRef as String: certificate,
+        ] as CFDictionary, nil)
+        guard add == errSecSuccess || add == errSecDuplicateItem else { return false }
+
+        let settings: [[String: Any]] = [[
+            kSecTrustSettingsPolicy as String: SecPolicyCreateSSL(true, nil),
+            kSecTrustSettingsResult as String: SecTrustSettingsResult.trustRoot.rawValue,
+        ]]
+        guard SecTrustSettingsSetTrustSettings(certificate, .user, settings as CFArray) == errSecSuccess else {
+            return false
+        }
+        return trustState() == .trusted
     }
 
-    /// Remove the CA from the System keychain (M1.2 uninstall).
+    /// Removes our trust settings and the certificate from the login keychain,
+    /// and the copy older versions put in the System keychain (admin prompt).
     @discardableResult
     public func uninstall() -> Bool {
-        let script = """
-        do shell script "security delete-certificate -c \\"Weaver Root CA\\" /Library/Keychains/System.keychain" with administrator privileges
-        """
-        return runOSAScript(script)
+        guard let certificate = try? secCertificate() else { return false }
+        _ = SecTrustSettingsRemoveTrustSettings(certificate, .user)
+        SecItemDelete([
+            kSecClass as String: kSecClassCertificate,
+            kSecValueRef as String: certificate,
+        ] as CFDictionary)
+        if hasLegacySystemCopy() {
+            let script = """
+            do shell script "security delete-certificate -c \\"Weaver Root CA\\" /Library/Keychains/System.keychain" with administrator privileges
+            """
+            return runOSAScript(script)
+        }
+        return true
     }
 
-    /// Best-effort trust detection: is our CA present + trusted in a keychain?
+    /// Asks the same question a TLS handshake does: mint a throwaway leaf and
+    /// evaluate leaf → CA against the system trust store with an SSL policy.
     public func trustState() -> TrustState {
-        let found = shell("/usr/bin/security", ["find-certificate", "-c", "Weaver Root CA", "-a"])
-        guard found.status == 0, found.output.contains("Weaver Root CA") else {
+        let probeHost = "trust-probe.weaver.local"
+        guard let leafDER = try? authority.leafDER(forHost: probeHost),
+              let leaf = SecCertificateCreateWithData(nil, leafDER as CFData),
+              let ca = try? secCertificate() else {
             return .notInstalled
         }
-        // If the cert verifies for SSL policy, treat as trusted.
-        let verify = shell("/usr/bin/security", ["verify-cert", "-c", certificatePEMURL.path, "-p", "ssl"])
-        return verify.status == 0 ? .trusted : .installedNotTrusted
+        var trust: SecTrust?
+        guard SecTrustCreateWithCertificates([leaf, ca] as CFArray, SecPolicyCreateSSL(true, probeHost as CFString), &trust) == errSecSuccess,
+              let trust else {
+            return .notInstalled
+        }
+        if SecTrustEvaluateWithError(trust, nil) { return .trusted }
+        return isInKeychain(ca) ? .installedNotTrusted : .notInstalled
+    }
+
+    private func secCertificate() throws -> SecCertificate {
+        guard let certificate = SecCertificateCreateWithData(nil, try authority.certificateDER() as CFData) else {
+            throw CocoaError(.coderInvalidValue)
+        }
+        return certificate
+    }
+
+    private func isInKeychain(_ certificate: SecCertificate) -> Bool {
+        SecItemCopyMatching([
+            kSecClass as String: kSecClassCertificate,
+            kSecValueRef as String: certificate,
+        ] as CFDictionary, nil) == errSecSuccess || hasLegacySystemCopy()
+    }
+
+    private func hasLegacySystemCopy() -> Bool {
+        let found = shell("/usr/bin/security", ["find-certificate", "-c", "Weaver Root CA", "-a", "/Library/Keychains/System.keychain"])
+        return found.status == 0 && found.output.contains("Weaver Root CA")
     }
 
     private func runOSAScript(_ script: String) -> Bool {
-        let result = shell("/usr/bin/osascript", ["-e", script])
-        return result.status == 0
+        shell("/usr/bin/osascript", ["-e", script]).status == 0
     }
 
     private func shell(_ launchPath: String, _ arguments: [String]) -> (status: Int32, output: String) {
