@@ -167,6 +167,7 @@ private struct SidebarRow<Icon: View>: View {
 /// through it, the certificate, and Start / Stop.
 private struct CapturePanel: View {
     @EnvironmentObject var controller: CaptureController
+    @State private var confirmingRemoval = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -224,12 +225,35 @@ private struct CapturePanel: View {
     private var certificate: some View {
         switch controller.trustState {
         case .trusted:
-            HStack(spacing: 6) {
-                Image(systemName: "checkmark.seal.fill").foregroundStyle(.success)
-                Text("Certificate trusted").foregroundStyle(.ink)
+            Menu {
+                Button("Show Certificate in Finder", action: controller.revealCACertificate)
+                Divider()
+                Button("Remove Certificate…", role: .destructive) { confirmingRemoval = true }
+            } label: {
+                HStack(spacing: 6) {
+                    if controller.isRemovingCA {
+                        ProgressView().controlSize(.mini)
+                        Text("Removing certificate…").foregroundStyle(.ink)
+                    } else {
+                        Image(systemName: "checkmark.seal.fill").foregroundStyle(.success)
+                        Text("Certificate trusted").foregroundStyle(.ink)
+                    }
+                    Spacer()
+                    Image(systemName: "ellipsis").font(.system(size: 10, weight: .semibold)).foregroundStyle(.inkFaint)
+                }
+                .font(.system(size: 11.5, weight: .medium))
+                .contentShape(.rect)
             }
-            .font(.system(size: 11.5, weight: .medium))
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .disabled(controller.isRemovingCA)
             .help("Verified: this Mac accepts certificates Weaver issues, so HTTPS from Mac apps can be decrypted.")
+            .confirmationDialog("Remove Weaver's certificate?", isPresented: $confirmingRemoval) {
+                Button("Remove Certificate", role: .destructive, action: controller.removeCA)
+            } message: {
+                Text("This Mac stops trusting it and HTTPS from this Mac's apps can't be captured until you trust it again. This Mac is taken off the proxy first. macOS asks you to confirm.")
+            }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 controller.refreshTrustState()
             }

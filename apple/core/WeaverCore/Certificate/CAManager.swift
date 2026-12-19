@@ -157,23 +157,43 @@ public final class CAManager: @unchecked Sendable {
         return trustState() == .trusted
     }
 
-    /// Removes our trust settings and the certificate from the login keychain,
-    /// and the copy older versions put in the System keychain (admin prompt).
+    /// Removes trust and the certificate for every Weaver root CA in the login
+    /// keychain, including ones left by earlier installs, and the copy older
+    /// versions put in the System keychain (admin prompt). macOS confirms each
+    /// trust removal. Returns true when the current CA is no longer trusted.
     @discardableResult
     public func uninstall() -> Bool {
-        guard let certificate = try? secCertificate() else { return false }
-        _ = SecTrustSettingsRemoveTrustSettings(certificate, .user)
-        SecItemDelete([
-            kSecClass as String: kSecClassCertificate,
-            kSecValueRef as String: certificate,
-        ] as CFDictionary)
+        var certificates = installedCertificates()
+        if let current = try? secCertificate() { certificates.append(current) }
+        for certificate in certificates {
+            var existing: CFArray?
+            if SecTrustSettingsCopyTrustSettings(certificate, .user, &existing) == errSecSuccess {
+                _ = SecTrustSettingsRemoveTrustSettings(certificate, .user)
+            }
+            SecItemDelete([
+                kSecClass as String: kSecClassCertificate,
+                kSecValueRef as String: certificate,
+            ] as CFDictionary)
+        }
         if hasLegacySystemCopy() {
             let script = """
             do shell script "security delete-certificate -c \\"Weaver Root CA\\" /Library/Keychains/System.keychain" with administrator privileges
             """
-            return runOSAScript(script)
+            _ = runOSAScript(script)
         }
-        return true
+        return trustState() != .trusted
+    }
+
+    private func installedCertificates() -> [SecCertificate] {
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching([
+            kSecClass as String: kSecClassCertificate,
+            kSecAttrLabel as String: "Weaver Root CA",
+            kSecMatchLimit as String: kSecMatchLimitAll,
+            kSecReturnRef as String: true,
+        ] as CFDictionary, &result)
+        guard status == errSecSuccess else { return [] }
+        return (result as? [SecCertificate]) ?? []
     }
 
     /// Asks the same question a TLS handshake does: mint a throwaway leaf and

@@ -31,6 +31,7 @@ final class CaptureController: ObservableObject {
     @Published private(set) var trustChecked = false
     @Published private(set) var isTrustingCA = false
     @Published private(set) var trustAttemptFailed = false
+    @Published private(set) var isRemovingCA = false
     @Published var isRecording = true
     @Published var blockHTTP3 = HTTP3Policy.blockHTTP3.value {
         didSet { HTTP3Policy.blockHTTP3.value = blockHTTP3 }
@@ -527,6 +528,26 @@ final class CaptureController: ObservableObject {
                 self.statusMessage = state == .trusted ? "Certificate trusted" : "Certificate not trusted"
                 if state == .trusted, self.isRunning, self.captureThisMac, self.systemProxyState != .configuring {
                     if case .on = self.systemProxyState {} else { self.enableSystemProxy() }
+                }
+            }
+        }
+    }
+
+    /// Takes this Mac off the proxy first, since browsing through Weaver with
+    /// an untrusted CA fails, then removes the CA's trust and certificate.
+    func removeCA() {
+        guard let caManager, !isRemovingCA, !isTrustingCA else { return }
+        isRemovingCA = true
+        disableSystemProxy { [weak self] in
+            DispatchQueue.global().async {
+                let removed = caManager.uninstall()
+                let state = caManager.trustState()
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.isRemovingCA = false
+                    self.trustAttemptFailed = false
+                    self.trustState = state
+                    self.statusMessage = removed ? "Certificate removed" : "Certificate still trusted"
                 }
             }
         }
