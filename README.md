@@ -26,7 +26,8 @@
   <a href="guide/README.md">User guide</a> ·
   <a href="guide/ios/build-and-install.md">iOS</a> ·
   <a href="guide/android/build-and-install.md">Android</a> ·
-  <a href="CHANGELOG.md">Changelog</a>
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="https://buymeacoffee.com/rajmauryaf1">Buy me a coffee</a>
 </p>
 
 <p align="center">
@@ -127,6 +128,12 @@ swift run Weaver
 
 For iOS and Android, follow the [iOS](guide/ios/build-and-install.md) and
 [Android](guide/android/build-and-install.md) build guides.
+
+## Support Weaver
+
+Weaver is free and open source. If it saves you time, you can buy me a coffee.
+
+<a href="https://buymeacoffee.com/rajmauryaf1"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" height="48" alt="Buy me a coffee"></a>
 
 ## Feedback
 
