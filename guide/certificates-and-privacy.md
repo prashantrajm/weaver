@@ -17,8 +17,9 @@ behalf.
 - Weaver creates a new root certificate on each install. No certificate or key
   is shipped with the app or shared between users.
 - The private key never leaves the device. On macOS it's stored in your login
-  keychain. On Android it's created in the Android Keystore and can't be
-  exported.
+  keychain. On iOS it's kept in the app's keychain and shared only with
+  Weaver's own VPN extension. On Android it's created in the Android Keystore
+  and can't be exported.
 - Only the public certificate is ever saved to a file, so you can install it on
   a device.
 
@@ -58,7 +59,8 @@ proxy of this kind:
   not a rule. Apps that open their own connections without consulting it don't
   appear. On iPhone and iPad, the Wi-Fi proxy applies to most traffic but not
   all.
-- **Apple services (macOS).** Skipped by default because they mostly pin.
+- **IPv6 (iOS).** Weaver for iOS captures IPv4. IPv6 traffic goes around it.
+- **Apple services (macOS and iOS).** Skipped by default because they mostly pin.
 
 ## Android and user certificates
 
@@ -94,8 +96,11 @@ To trust the certificate again later, choose **Trust Certificate…**.
 
 ### iPhone and iPad
 
-Open **Settings › General › VPN & Device Management**, choose **Weaver Root
-CA** and choose **Remove Profile**.
+Open **Settings › General › VPN & Device Management**, choose the Weaver
+profile (**Weaver CA**, or **Weaver Root CA** if you installed it from a Mac) and
+choose **Remove Profile**. This removes the certificate whether you
+installed it for Weaver for iOS or for capturing through a Mac. Deleting Weaver
+for iOS deletes its private key.
 
 ### Android
 

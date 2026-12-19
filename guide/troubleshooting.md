@@ -50,6 +50,46 @@ Details › Proxies** and turn off **Web proxy (HTTP)** and **Secure web proxy
 Check you turned on full trust in **Settings › General › About › Certificate
 Trust Settings**. Installing the profile alone isn't enough.
 
+## iOS
+
+### Signing fails in Xcode
+
+- Check you ran `export DEVELOPMENT_TEAM=…` and `export WEAVER_BUNDLE_ID=…` in
+  the same terminal before `xcodegen generate`. A literal `${WEAVER_BUNDLE_ID}`
+  in the error means they weren't set.
+- "Failed to register bundle identifier" means the bundle ID is taken. Pick a
+  more specific one and generate again.
+- Errors about Network Extensions or App Groups mean the team isn't enrolled in
+  the Apple Developer Program. A free Apple ID can't sign them.
+- Check you're running the **Weaver-iOS** scheme, not **Weaver**.
+
+### Weaver stopped opening
+
+The development profile has expired. Build and run it again from Xcode. Your
+data is kept.
+
+### HTTPS isn't decrypted
+
+- Open **Settings › Tools › Certificates** in Weaver. If it says **Almost
+  there**, turn on full trust in **Settings › General › About › Certificate
+  Trust Settings**.
+- If you reinstalled Weaver with a different bundle ID, it made a new
+  certificate. Remove the old profile and install the new one.
+- If a request says "Couldn't decrypt", the app pins its certificate. Add the
+  host to the **Bypass List**.
+
+### Capture turns itself off
+
+- Another VPN app may have taken over. iOS runs one VPN at a time.
+- iOS ends the VPN extension if it runs out of memory. Start capture again.
+  Bypassing busy hosts you don't need helps.
+
+### An app's traffic is missing
+
+Turn on **Show Other Connections** in Settings to see QUIC and other traffic
+without a readable request. IPv6 traffic isn't captured at all. See
+[What Weaver can't decrypt](certificates-and-privacy.md#what-weaver-cant-decrypt).
+
 ## Android
 
 ### The build fails with "Install Go 1.27.5 to build the Android VPN library"
@@ -99,5 +139,5 @@ usually works. You can also add it under **Rules › Never decrypt**, or turn of
 
 Open an issue at
 [github.com/prashantrajm/weaver/issues](https://github.com/prashantrajm/weaver/issues)
-with your Weaver version, OS version and the steps to reproduce. Don't attach
+with your Weaver version, platform and OS version and the steps to reproduce. Don't attach
 captures or HAR files that contain private data.

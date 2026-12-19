@@ -4,7 +4,7 @@ Weaver is an HTTP(S) debugging proxy that runs on your own device. It captures
 the requests your apps make, decrypts HTTPS with a certificate created on that
 device, and lets you inspect, edit, replay and mock the traffic.
 
-This guide covers Weaver 1.0 for macOS and Android.
+This guide covers Weaver 1.0 for macOS, iOS and Android.
 
 ## macOS
 
@@ -14,6 +14,13 @@ This guide covers Weaver 1.0 for macOS and Android.
 4. [Change traffic](macos/change-traffic.md): resend, compose, Map Local, breakpoints and host rules
 5. [Keep your work](macos/keep-your-work.md): marks, saved requests, sessions and HAR
 6. [Settings reference](macos/settings.md)
+
+## iOS
+
+1. [Build and install Weaver for iOS](ios/build-and-install.md): you build it
+   with Xcode and sign it with your own Apple Developer Program team
+2. [Set up and capture](ios/capture.md)
+3. [Inspect and change traffic](ios/inspect-and-change.md)
 
 ## Android
 
@@ -34,6 +41,7 @@ This guide covers Weaver 1.0 for macOS and Android.
 | You want to inspect | Use |
 |---|---|
 | Browsers, apps and command-line tools on a Mac | Weaver for macOS |
-| An iPhone or iPad | Weaver for macOS, with the device's Wi-Fi proxy pointed at the Mac |
+| An iPhone or iPad, on the device itself | Weaver for iOS |
+| An iPhone or iPad from a Mac | Weaver for macOS, with the device's Wi-Fi proxy pointed at the Mac |
 | An Android phone, on the phone itself | Weaver for Android |
 | An Android phone from a Mac | Weaver for macOS works, but most Android apps won't decrypt this way. See [Android and user certificates](certificates-and-privacy.md#android-and-user-certificates) |
