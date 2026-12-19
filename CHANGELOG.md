@@ -6,9 +6,9 @@ keep the top section for the version currently in `Info.plist`.
 
 ## 1.0.0
 
-Weaver 1.0 for macOS, and the first release of Weaver for Android. The
-[user guide](https://github.com/prashantrajm/weaver/blob/main/guide/README.md)
-covers both apps.
+Weaver 1.0 for macOS, and the first releases of Weaver for iOS and Android.
+The [user guide](https://github.com/prashantrajm/weaver/blob/main/guide/README.md)
+covers all three apps.
 
 ### macOS
 
@@ -65,6 +65,24 @@ covers both apps.
 - WebSocket compression no longer breaks through the proxy.
 - gzip, deflate and Brotli bodies are decoded for display, search and export.
 - A certificate whose stored key doesn't match is regenerated.
+
+### iOS
+
+First release. Build it with Xcode and sign it with your own Apple Developer
+Program team. See the
+[build and install guide](https://github.com/prashantrajm/weaver/blob/main/guide/ios/build-and-install.md).
+
+- On-device capture through a VPN extension, with no Mac and no jailbreak.
+  Capture keeps running in the background
+- HTTPS inspection with a per-install certificate, installed as a profile with a
+  guided setup and trust check
+- The same inspector as the Mac: GraphQL, gRPC, WebSocket, Server-Sent Events,
+  previews, search and filters, and copy as code
+- Compose, edit and resend; saved requests in folders; pins, highlights and
+  notes; sessions and HAR
+- Bypass, block and allow lists, Map Local, and breakpoints with notifications
+  to resume or drop a paused request
+- A Wi-Fi proxy mode for apps that honour the system proxy
 
 ### Android
 
