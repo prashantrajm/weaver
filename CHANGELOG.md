@@ -4,6 +4,86 @@ All notable changes to Weaver. `apple/scripts/publish-release.sh` uses the
 section matching `CFBundleShortVersionString` as the GitHub release notes, so
 keep the top section for the version currently in `Info.plist`.
 
+## 1.0.0
+
+Weaver 1.0 for macOS, and the first release of Weaver for Android. The
+[user guide](https://github.com/prashantrajm/weaver/blob/main/guide/README.md)
+covers both apps.
+
+### macOS
+
+#### Added
+
+- **Map Local.** Answer matching URLs with a file on your Mac, or turn a
+  captured response into a rule and edit it. Rules match by method and URL
+  pattern, and the file is re-read on every request.
+- **Breakpoints.** Pause matching requests before they're sent, or responses
+  before the app gets them. Edit the method, URL, status, headers or body, then
+  resume or drop.
+- **Host rules.** Bypass, block and allow lists in one editor. Blocked hosts get
+  a `403` and are listed as blocked; an allow list captures only the hosts and
+  apps you name.
+- **Compose and resend.** Write a request from scratch or edit a captured one
+  and send it. Long responses and streams can be stopped.
+- **Saved requests** with their responses, organized in folders.
+- **Pins, highlights and notes**, collected in a Marked list.
+- **Sessions.** Save a capture to a `.weaversession` file and open it later,
+  notes included, while live capture carries on. HAR files from browsers and
+  other tools open too.
+- **GraphQL**: requests labelled by operation, with the document, variables,
+  batches, persisted queries and response errors.
+- **gRPC and gRPC-Web**: live unary and streaming calls, messages decoded
+  without a `.proto`, trailers and the real gRPC status.
+- **WebSocket monitor** with live messages, filters and JSON, tree and raw views.
+- **Server-Sent Events**, listed as they arrive.
+- **Richer inspector**: cookies, form fields and uploads, decoded
+  Authorization headers and JWTs, JSON and XML trees, search inside bodies, and
+  previews of images, SVG, video, audio, fonts, HTML pages and Rive files.
+- **Search and filters**: search URLs, headers, bodies or everything, and filter
+  by type, method, status, content type, size and duration.
+- **Copy as code**: cURL, JavaScript `fetch`, Python `requests`, Swift
+  `URLSession` and Go `net/http`.
+- **Skip Apple services** keeps Spotlight, iCloud and similar services out of
+  the capture. **Block HTTP/3** keeps apps on TCP.
+- **Settings page** for capture, the certificate, device setup, rules and
+  About. Open it with ⌘,.
+- A guide in the empty traffic list to trust the certificate, and **Remove
+  Certificate…** to remove it from inside the app.
+
+#### Changed
+
+- Capturing this Mac no longer needs an administrator prompt on admin accounts.
+- The certificate is trusted for your user account through the Security
+  framework and verified end to end before capture starts.
+- A new dark interface with the capture controls in the sidebar, and full URLs
+  in the traffic list.
+
+#### Fixed
+
+- Bodies stream through the proxy instead of being buffered.
+- Decrypted HTTPS requests keep their port.
+- WebSocket compression no longer breaks through the proxy.
+- gzip, deflate and Brotli bodies are decoded for display, search and export.
+- A certificate whose stored key doesn't match is regenerated.
+
+### Android
+
+First release. Weaver for Android isn't on Google Play; build it from source
+and sign it with your own key. See the
+[build and install guide](https://github.com/prashantrajm/weaver/blob/main/guide/android/build-and-install.md).
+
+- On-device capture through a local VPN, with no computer and no root
+- Optional HTTPS inspection with a per-install certificate whose key stays in
+  the Android Keystore, a guided setup and a trust check
+- Traffic by app or domain, full-text search, filters and request details with
+  formatted, hex and image bodies and WebSocket messages
+- Automatic passthrough for apps that reject the certificate, per-app scope and
+  a never-decrypt list
+- Copy as cURL, share, and HAR export, with cookies and authorization headers
+  left out
+- Quick Settings tile, always-on VPN, QUIC blocking, retention limits, scoped
+  deletion and an optional biometric app lock
+
 ## 0.2.0
 
 ### Added
