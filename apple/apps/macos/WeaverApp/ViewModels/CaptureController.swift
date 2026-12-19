@@ -28,6 +28,9 @@ final class CaptureController: ObservableObject {
     @Published private(set) var isRunning = false
     @Published private(set) var statusMessage = "Not running"
     @Published private(set) var trustState: CAManager.TrustState = .notInstalled
+    @Published private(set) var trustChecked = false
+    @Published private(set) var isTrustingCA = false
+    @Published private(set) var trustAttemptFailed = false
     @Published var isRecording = true
     @Published var blockHTTP3 = HTTP3Policy.blockHTTP3.value {
         didSet { HTTP3Policy.blockHTTP3.value = blockHTTP3 }
@@ -171,6 +174,7 @@ final class CaptureController: ObservableObject {
         case .success(let (manager, trust)):
             self.caManager = manager
             self.trustState = trust
+            self.trustChecked = true
             self.statusMessage = "Ready — press Start"
         case .failure(let error):
             self.statusMessage = "CA init failed: \(error)"
@@ -510,11 +514,15 @@ final class CaptureController: ObservableObject {
     // MARK: - Trust management
 
     func installAndTrustCA() {
-        guard let caManager else { return }
+        guard let caManager, !isTrustingCA else { return }
+        isTrustingCA = true
+        trustAttemptFailed = false
         DispatchQueue.global().async {
             _ = try? caManager.installAndTrust()
             let state = caManager.trustState()
             Task { @MainActor in
+                self.isTrustingCA = false
+                self.trustAttemptFailed = state != .trusted
                 self.trustState = state
                 self.statusMessage = state == .trusted ? "Certificate trusted" : "Certificate not trusted"
                 if state == .trusted, self.isRunning, self.captureThisMac, self.systemProxyState != .configuring {

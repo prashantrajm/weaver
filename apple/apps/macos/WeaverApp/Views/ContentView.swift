@@ -49,7 +49,11 @@ struct ContentView: View {
                     }
                     Hairline()
                     if controller.flows.isEmpty {
-                        EmptyCapture(isRunning: controller.isRunning)
+                        if controller.trustChecked, controller.captureThisMac, controller.trustState != .trusted {
+                            TrustGuideView()
+                        } else {
+                            EmptyCapture(isRunning: controller.isRunning)
+                        }
                     } else {
                         VSplitView {
                             TrafficListView(flows: visibleFlows, selection: $model.selectedFlowID)
