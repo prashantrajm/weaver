@@ -77,11 +77,7 @@ struct ProxyToolbar: View {
             Menu {
                 Button("Export HAR…") { isExporting = true }.disabled(controller.flows.isEmpty)
                 Divider()
-                Toggle("Skip Apple services (Spotlight, iTunes, iCloud…)", isOn: $controller.skipAppleServices)
-                Toggle("Block HTTP/3 (force TCP for capture)", isOn: $controller.blockHTTP3)
-                Divider()
-                Button("Reveal CA Certificate in Finder", action: controller.revealCACertificate)
-                Button("Re-check Trust State", action: controller.refreshTrustState)
+                Button("Settings…") { controller.settingsSection = .general }
             } label: {
                 Image(systemName: "ellipsis")
             }

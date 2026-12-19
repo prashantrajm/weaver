@@ -32,6 +32,8 @@ final class CaptureController: ObservableObject {
     @Published private(set) var isTrustingCA = false
     @Published private(set) var trustAttemptFailed = false
     @Published private(set) var isRemovingCA = false
+    /// The settings page shown in place of the traffic, or nil for the traffic.
+    @Published var settingsSection: SettingsSection?
     @Published var isRecording = true
     @Published var blockHTTP3 = HTTP3Policy.blockHTTP3.value {
         didSet { HTTP3Policy.blockHTTP3.value = blockHTTP3 }
@@ -134,7 +136,7 @@ final class CaptureController: ObservableObject {
     private var server: ProxyServer?
     private var eventBridge: EventBridge?
 
-    var caCertificatePath: String { caManager?.certificatePEMURL.path ?? "" }
+    var caCertificateURL: URL? { caManager?.certificatePEMURL }
 
     init() {
         let rules = UserDefaults.standard.data(forKey: Self.mapLocalKey)

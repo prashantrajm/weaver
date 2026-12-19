@@ -25,52 +25,10 @@ struct ContentView: View {
         HStack(spacing: 0) {
             SidebarView(model: model).frame(width: sidebarWidth)
             VStack(spacing: 0) {
-                ProxyToolbar(model: model,
-                             visibleCount: showsSaved ? savedGroups.reduce(0) { $0 + $1.requests.count } : visibleFlows.count,
-                             totalCount: showsSaved ? saved.requests.count : controller.flows.count)
-                Hairline()
-                if !breakpoints.paused.isEmpty {
-                    PausedBanner(count: breakpoints.paused.count, isReviewing: controller.pausedEditor != nil,
-                                 review: { breakpoints.paused.first.map(controller.review) },
-                                 resumeAll: breakpoints.resumeAll)
-                    Hairline()
-                }
-                if let session = controller.session {
-                    SessionBanner(session: session, isCapturing: controller.isRunning, close: controller.closeSession)
-                    Hairline()
-                }
-                if showsSaved {
-                    SavedRequestsView(groups: savedGroups)
+                if let section = controller.settingsSection {
+                    SettingsView(section: section)
                 } else {
-                    HStack(spacing: 0) {
-                        TypeFilterTabs(selection: $model.typeFilter)
-                        FilterButton(filter: $model.filter, flows: controller.flows)
-                            .padding(.horizontal, 10)
-                    }
-                    Hairline()
-                    if controller.flows.isEmpty {
-                        if controller.trustChecked, controller.captureThisMac, controller.trustState != .trusted {
-                            TrustGuideView()
-                        } else {
-                            EmptyCapture(isRunning: controller.isRunning)
-                        }
-                    } else {
-                        VSplitView {
-                            TrafficListView(flows: visibleFlows, selection: $model.selectedFlowID)
-                                .overlay {
-                                    if visibleFlows.isEmpty, !model.search.isSearching {
-                                        if model.hasFilters || !model.search.trimmedQuery.isEmpty {
-                                            NoMatchesView(clear: model.clearFilters)
-                                        } else {
-                                            EmptyPane(text: "Nothing here yet")
-                                        }
-                                    }
-                                }
-                                .frame(minHeight: 180)
-                            DetailPaneView(flow: model.selectedFlow(in: controller.flows))
-                                .frame(minHeight: 180)
-                        }
-                    }
+                    traffic(showsSaved: showsSaved, savedGroups: savedGroups, visibleFlows: visibleFlows)
                 }
             }
             .background(.surface)
@@ -92,6 +50,7 @@ struct ContentView: View {
         }
         .onChange(of: controller.lastSent) { _, id in
             guard let id else { return }
+            controller.settingsSection = nil
             if !model.filtered(controller.flows, marks: marks).contains(where: { $0.id == id }) {
                 model.sidebarSelection = .allTraffic
                 model.clearFilters()
@@ -125,6 +84,57 @@ struct ContentView: View {
         .task {
             await controller.bootstrap()
             controller.refreshTrustState()
+        }
+    }
+
+    @ViewBuilder
+    private func traffic(showsSaved: Bool, savedGroups: [SavedRequests.Group], visibleFlows: [Flow]) -> some View {
+        ProxyToolbar(model: model,
+                     visibleCount: showsSaved ? savedGroups.reduce(0) { $0 + $1.requests.count } : visibleFlows.count,
+                     totalCount: showsSaved ? saved.requests.count : controller.flows.count)
+        Hairline()
+        if !breakpoints.paused.isEmpty {
+            PausedBanner(count: breakpoints.paused.count, isReviewing: controller.pausedEditor != nil,
+                         review: { breakpoints.paused.first.map(controller.review) },
+                         resumeAll: breakpoints.resumeAll)
+            Hairline()
+        }
+        if let session = controller.session {
+            SessionBanner(session: session, isCapturing: controller.isRunning, close: controller.closeSession)
+            Hairline()
+        }
+        if showsSaved {
+            SavedRequestsView(groups: savedGroups)
+        } else {
+            HStack(spacing: 0) {
+                TypeFilterTabs(selection: $model.typeFilter)
+                FilterButton(filter: $model.filter, flows: controller.flows)
+                    .padding(.horizontal, 10)
+            }
+            Hairline()
+            if controller.flows.isEmpty {
+                if controller.trustChecked, controller.captureThisMac, controller.trustState != .trusted {
+                    TrustGuideView()
+                } else {
+                    EmptyCapture(isRunning: controller.isRunning)
+                }
+            } else {
+                VSplitView {
+                    TrafficListView(flows: visibleFlows, selection: $model.selectedFlowID)
+                        .overlay {
+                            if visibleFlows.isEmpty, !model.search.isSearching {
+                                if model.hasFilters || !model.search.trimmedQuery.isEmpty {
+                                    NoMatchesView(clear: model.clearFilters)
+                                } else {
+                                    EmptyPane(text: "Nothing here yet")
+                                }
+                            }
+                        }
+                        .frame(minHeight: 180)
+                    DetailPaneView(flow: model.selectedFlow(in: controller.flows))
+                        .frame(minHeight: 180)
+                }
+            }
         }
     }
 

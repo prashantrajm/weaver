@@ -15,8 +15,13 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
+            HStack(spacing: 2) {
                 Spacer()
+                Button("Settings", systemImage: "gearshape") {
+                    controller.settingsSection = controller.settingsSection == nil ? .general : nil
+                }
+                .buttonStyle(.icon(isOn: controller.settingsSection != nil))
+                .help("Settings (⌘,)")
                 Button("New Request", systemImage: "square.and.pencil", action: controller.compose)
                     .buttonStyle(.icon)
                     .help("Write a request and send it (⌘N)")
@@ -130,10 +135,14 @@ private struct SidebarRow<Icon: View>: View {
     let isSelected: Bool
     let action: () -> Void
     @ViewBuilder let icon: () -> Icon
+    @EnvironmentObject private var controller: CaptureController
     @State private var isHovered = false
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            controller.settingsSection = nil
+            action()
+        } label: {
             HStack(spacing: 9) {
                 icon()
                     .font(.system(size: 12, weight: .medium))
@@ -227,6 +236,7 @@ private struct CapturePanel: View {
         case .trusted:
             Menu {
                 Button("Show Certificate in Finder", action: controller.revealCACertificate)
+                Button("Certificate Settings…") { controller.settingsSection = .certificate }
                 Divider()
                 Button("Remove Certificate…", role: .destructive) { confirmingRemoval = true }
             } label: {

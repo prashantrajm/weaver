@@ -37,6 +37,10 @@ struct WeaverApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { controller.settingsSection = controller.settingsSection ?? .general }
+                    .keyboardShortcut(",")
+            }
             CommandGroup(replacing: .newItem) {
                 Button("New Request…", action: controller.compose)
                     .keyboardShortcut("n")
