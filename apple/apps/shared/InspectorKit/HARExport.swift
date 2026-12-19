@@ -65,7 +65,7 @@ public struct HARDocument: FileDocument {
         return [
             "log": [
                 "version": "1.2",
-                "creator": ["name": "Weaver", "version": "0.1"],
+                "creator": ["name": "Weaver", "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"],
                 "entries": entries,
             ]
         ]

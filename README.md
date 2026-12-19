@@ -1,68 +1,124 @@
 # Weaver
 
-A native HTTPS debugging proxy for macOS and iOS.
+A native HTTPS debugging proxy for macOS, iOS and Android.
 
-Weaver captures HTTP(S) traffic, decrypts it with a locally generated root
-certificate, and lets you inspect requests and responses — headers, bodies,
-timing — in a native interface.
+Weaver captures HTTP(S) traffic, decrypts it with a root certificate generated
+on your own device, and lets you inspect, replay, edit and mock requests and
+responses in a native interface. Nothing leaves your device: no account, no
+server, no analytics.
 
-## Download
+**[Read the user guide →](guide/README.md)**
+
+## Get Weaver
+
+### macOS
 
 **[Download Weaver for macOS →](https://github.com/prashantrajm/weaver/releases/latest)**
 
-Latest release, a signed and notarized DMG. Universal binary — Apple silicon and
-Intel. The iOS app is coming soon.
+A signed and notarized DMG. Universal binary for Apple silicon and Intel.
+Requires macOS 14 or later. [Install guide](guide/macos/install.md).
+
+### Android
+
+Weaver for Android isn't on Google Play: Play only accepts VPN-based apps from
+organization accounts, and Weaver is published by an individual developer. You
+build it from source and sign it with your own key, which takes about fifteen
+minutes. Requires Android 10 or later on a 64-bit device.
+[Build and install guide](guide/android/build-and-install.md).
+
+### iOS
+
+Captures on the iPhone or iPad itself through a local VPN. There's no prebuilt
+download: you build it with Xcode and sign it with your own Apple Developer
+Program team. Requires iOS 26 or later.
+[Build and install guide](guide/ios/build-and-install.md).
 
 ## Features
 
-- HTTP/1.1, HTTP/2, and WebSocket capture
-- Captures the Mac it runs on automatically: the system HTTP/HTTPS proxy is set
-  when capture starts (one admin prompt) and restored when it stops or the app
-  quits. Turn off "This Mac" in the sidebar to capture other devices only.
-- Skips Apple's own services (Spotlight, iTunes, iCloud…), which mostly can't be
-  decrypted and only add noise. Turn "Skip Apple services" off to see them
-- HTTPS decryption via a per-install root CA generated on your machine
-- Traffic grouped by client app and by domain, with live filtering and search.
-  On the Mac itself, apps are identified by their actual process (Safari,
-  Chrome, curl…) with real icons, not guessed from the User-Agent
-- Search URLs, headers, bodies or all three, and combine it with filters for
-  method, status, content type, size and duration
+### Capture
+
+- **macOS:** captures the Mac it runs on automatically. The system HTTP/HTTPS
+  proxy is set when capture starts and restored when it stops or the app quits.
+  Phones and tablets on the same Wi-Fi can use the Mac as their proxy
+- **iOS:** captures the iPhone or iPad itself through a local VPN, with no Mac
+  and no jailbreak. Capture keeps running in the background, and paused
+  breakpoints notify you
+- **Android:** captures the phone itself through a local VPN, with no computer
+  and no root. Start and stop from the app or a Quick Settings tile, and keep it
+  running with always-on VPN
+- HTTP/1.1, HTTP/2 and WebSocket everywhere; Server-Sent Events, gRPC and
+  gRPC-Web on macOS and iOS
+- HTTPS decryption via a per-install root CA generated on your device. Its
+  private key never leaves it
+- Guided certificate setup and a trust check on every platform
+- Requests attributed to the app that made them, with its real icon on the Mac
+- Skips Apple's own services on the Mac and iOS, and blocks HTTP/3 so apps stay on TCP,
+  where traffic can be read
+
+### Inspect
+
+The macOS and iOS inspectors have everything below. The Android inspector covers
+search and filters, headers, formatted, hex and image bodies, WebSocket
+messages, and copying a request as cURL.
+
+- Traffic grouped by app and by domain, with live filtering and search
+- Search URLs, headers, bodies or all three, and filter by method, status,
+  content type, size and duration
 - Request/response inspector with cookies, form fields (including uploads) and
-  decoded Authorization headers laid out separately
+  decoded Authorization headers, including JWTs
 - Syntax-highlighted JSON and XML, as text or a collapsible tree, with search
   inside the body
 - Previews of images, SVG, video, audio, fonts and HTML pages. Pages are drawn
   with scripts and network access off, so previewing never sends a request
 - Animated previews of Rive (`.riv`) files with artboard and state machine
   switching
-- GraphQL: requests are labeled by operation (`query GetUser`), with the
-  document formatted and highlighted, variables, batches, persisted queries,
-  and response `errors` called out. Filter by GraphQL or search by operation name
-- gRPC: unary and streaming calls pass through live, with each message decoded
-  (no `.proto` needed; fields are shown by number), trailers, and the call's
-  real status (`NOT_FOUND`, not HTTP 200). gRPC-Web bodies are decoded too
-- WebSocket monitor: messages live as they arrive, with direction, timestamps,
-  sizes, direction and text filters, and each payload viewable as JSON, text
-  or hex. GraphQL subscriptions over WebSocket are decoded
-- Server-Sent Events: each event of a stream listed as it arrives, with its type,
-  ID and data as text or JSON
-- Write a request from scratch, or edit a captured one, and send it from the app.
-  The response is inspected like any other, and a long stream can be stopped
-- Save requests with their responses and organize them in folders. They stay on
-  the device after traffic is cleared, until you delete them
-- Pin requests to the top, highlight them in color and add searchable notes;
-  everything marked is collected in one list
-- Save a capture session to a file and open it later, notes included, while live
-  capture carries on. Opens HAR files from browsers and other tools, and exports HAR
-- Standalone on-device capture on iOS — no desktop, no jailbreak *(coming soon)*
+- **GraphQL:** requests labelled by operation (`query GetUser`), with the
+  document formatted, variables, batches, persisted queries and response
+  `errors` called out
+- **gRPC:** unary and streaming calls pass through live, each message decoded
+  without a `.proto`, with trailers and the call's real status
+- **WebSocket:** messages live as they arrive, with direction and text filters,
+  and each payload viewable as JSON, text or hex. GraphQL subscriptions are
+  decoded
+- **Server-Sent Events:** each event listed as it arrives, with its type, ID
+  and data
+- Copy any request as cURL, JavaScript `fetch`, Python `requests`, Swift
+  `URLSession` or Go `net/http`
 
-## Requirements
+### Change *(macOS and iOS)*
 
-- macOS 14 or later to run the app
-- Xcode 16 / Swift 6 to build from source
-- The iOS app is not released yet; it will require iOS 26 or later
+- Resend a request, edit and resend it, or write one from scratch
+- **Map Local:** answer matching URLs with a local file, or with a captured
+  response you edit
+- **Breakpoints:** pause matching requests or responses, edit the method, URL,
+  status, headers or body, then resume or drop them
+- **Host rules:** bypass hosts that pin their certificates, block hosts, or
+  capture only the hosts and apps you list
 
-## Build
+### Keep
+
+- Save requests with their responses and organize them in folders *(macOS, iOS)*
+- Pin requests, highlight them in colour and add searchable notes *(macOS, iOS)*
+- Save a capture session to a file and open it later, while live capture
+  carries on *(macOS, iOS)*
+- Open HAR files from browsers and other tools *(macOS, iOS)*, and export HAR
+  from every app
+- Retention limits, scoped deletion and an optional biometric app lock
+  *(Android)*
+
+## Limits
+
+Weaver doesn't attempt to defeat certificate pinning, and QUIC (HTTP/3) can't
+be decrypted. On Android, most apps only trust system certificates, so their
+HTTPS stays encrypted unless they opt in; browsers and debug builds of your own
+apps decrypt. See
+[What Weaver can't decrypt](guide/certificates-and-privacy.md#what-weaver-cant-decrypt).
+
+## Build from source
+
+### macOS
+
+Requires Xcode 16 or later (Swift 6).
 
 ```sh
 cd apple
@@ -70,13 +126,25 @@ swift build
 swift run Weaver
 ```
 
-The iOS app is an Xcode project under `apple/apps/ios`, generated with
-[XcodeGen](https://github.com/yonaskolb/XcodeGen). It captures traffic through
-an on-device VPN (a Network Extension packet tunnel), so it has to be signed by
-a team enrolled in the Apple Developer Program. A free Apple ID can't provision
-the Network Extension or App Group capabilities.
+### Android
 
-Pick a bundle ID you own. The extension and App Group are derived from it:
+See the [build and install guide](guide/android/build-and-install.md). In short,
+with JDK 17+, the Android SDK, NDK 28.2.13676358 and Go 1.27.5 or later:
+
+```sh
+cd android
+./gradlew :app:assembleRelease   # signs with android/keystore.properties if present
+```
+
+### iOS
+
+See the [build and install guide](guide/ios/build-and-install.md). The iOS app is
+an Xcode project under `apple/apps/ios`, generated with
+[XcodeGen](https://github.com/yonaskolb/XcodeGen). It captures through a Network
+Extension packet tunnel, so it has to be signed by a team enrolled in the Apple
+Developer Program; a free Apple ID can't provision the Network Extension or App
+Group capabilities. Pick a bundle ID you own; the extension and App Group are
+derived from it:
 
 ```sh
 export DEVELOPMENT_TEAM=YOURTEAMID
@@ -86,20 +154,11 @@ xcodegen generate
 open Weaver.xcodeproj   # run the Weaver-iOS scheme on a device
 ```
 
-On the device, open Weaver once so it can create its certificate, install and
-trust the certificate (Settings ▸ Certificates in the app walks you through
-it), then tap the capture button and allow the VPN configuration.
+## Feedback
 
-## How it works
-
-Weaver runs a local proxy and generates a root certificate the first time it
-starts. Once that certificate is trusted, TLS connections routed through the
-proxy can be decrypted and displayed. The certificate is created on your device
-and never leaves it.
-
-Traffic from apps using certificate pinning cannot be decrypted. This is by
-design on their part, and Weaver does not attempt to defeat it.
+Report bugs and request features in
+[GitHub Issues](https://github.com/prashantrajm/weaver/issues).
 
 ## License
 
-Apache License 2.0 — see [LICENSE](./LICENSE).
+Apache License 2.0. See [LICENSE](./LICENSE).

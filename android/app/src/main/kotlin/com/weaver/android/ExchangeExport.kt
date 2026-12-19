@@ -57,7 +57,7 @@ internal suspend fun com.weaver.data.ConnectionStore.exportHar(output: Writer) {
 internal class HarWriter(private val output: Writer) {
     private var first = true
     init {
-        output.write("""{"log":{"version":"1.2","creator":{"name":"Weaver","version":"0.1"},"entries":[""")
+        output.write("""{"log":{"version":"1.2","creator":{"name":"Weaver","version":"${BuildConfig.VERSION_NAME}"},"entries":[""")
     }
 
     fun add(e: Exchange, request: ByteArray?, response: ByteArray?) {

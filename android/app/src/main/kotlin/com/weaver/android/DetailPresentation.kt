@@ -87,7 +87,7 @@ private fun prettyXml(text: String): String = buildString {
 
 internal fun ConnectionLabel.description() = when (this) {
     ConnectionLabel.APP_TRUSTS_SYSTEM_ONLY -> "This app accepts only system certificates. Weaver left the connection encrypted."
-    ConnectionLabel.LEARNED_PASSTHROUGH -> "An earlier trust check failed for this app or host. Review learned rules in Apps."
+    ConnectionLabel.LEARNED_PASSTHROUGH -> "An earlier trust check failed for this app or host. Review learned rules in the Rules tab."
     ConnectionLabel.PASSTHROUGH -> "Weaver forwarded this connection without reading its contents. Inspection may be off, excluded or unsupported."
     ConnectionLabel.QUIC_BLOCKED -> "UDP on port 443 was blocked to let the client retry over TCP."
     ConnectionLabel.HTTP -> "Cleartext HTTP. No TLS certificate was needed."
