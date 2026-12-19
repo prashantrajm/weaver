@@ -7,3 +7,4 @@ local.properties
 *.keystore
 .gplay/
 *.hprof
+keystore.properties
