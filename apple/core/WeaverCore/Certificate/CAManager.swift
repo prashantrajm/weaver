@@ -58,19 +58,30 @@ public final class CAManager: @unchecked Sendable {
               let keyPEM = readKeyFromKeychain(service: keychainService, account: keychainAccount) else {
             return nil
         }
-        return try CertificateAuthority.load(certificatePEM: certPEM, privateKeyPEM: keyPEM)
+        return try? CertificateAuthority.load(certificatePEM: certPEM, privateKeyPEM: keyPEM)
     }
 
     private static func persist(_ ca: CertificateAuthority, directory: URL, keychainService: String, keychainAccount: String) throws {
         let certPEM = try ca.certificatePEM()
-        try certPEM.write(to: directory.appendingPathComponent("weaver-ca.pem"), atomically: true, encoding: .utf8)
         let keyPEM = try ca.privateKeyPEM()
-        writeKeyToKeychain(keyPEM, service: keychainService, account: keychainAccount)
+        try writeKeyToKeychain(keyPEM, service: keychainService, account: keychainAccount)
+        try certPEM.write(to: directory.appendingPathComponent("weaver-ca.pem"), atomically: true, encoding: .utf8)
+    }
+
+    public enum KeychainError: Error, CustomStringConvertible {
+        case writeFailed(OSStatus)
+
+        public var description: String {
+            switch self {
+            case .writeFailed(let status):
+                return "Couldn't save the certificate key to the keychain (\(status))"
+            }
+        }
     }
 
     // MARK: - Keychain (login) — CA private key
 
-    private static func writeKeyToKeychain(_ pem: String, service: String, account: String) {
+    private static func writeKeyToKeychain(_ pem: String, service: String, account: String) throws {
         #if canImport(Security)
         let data = Data(pem.utf8)
         let query: [String: Any] = [
@@ -81,7 +92,11 @@ public final class CAManager: @unchecked Sendable {
         SecItemDelete(query as CFDictionary)
         var attributes = query
         attributes[kSecValueData as String] = data
-        SecItemAdd(attributes as CFDictionary, nil)
+        var status = SecItemAdd(attributes as CFDictionary, nil)
+        if status == errSecDuplicateItem {
+            status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        }
+        guard status == errSecSuccess else { throw KeychainError.writeFailed(status) }
         #endif
     }
 
