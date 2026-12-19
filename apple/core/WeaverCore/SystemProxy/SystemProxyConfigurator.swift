@@ -6,11 +6,12 @@ import SystemConfiguration
 /// Points the Mac's own network services at Weaver and puts them back
 /// afterwards, so capturing this Mac needs no manual proxy setup.
 ///
-/// Mechanism: `SCPreferencesCreateWithAuthorization` with the
-/// `system.services.systemconfiguration.network` right — the same path
-/// System Settings › Network uses. It prompts for admin once per process (the
-/// `AuthorizationRef` keeps the granted right alive) and needs no helper tool
-/// or root shell-out, unlike `networksetup`.
+/// Mechanism: `/usr/sbin/networksetup`, which changes proxy settings for an
+/// admin user without a prompt. When it refuses, the fallback is
+/// `SCPreferencesCreateWithAuthorization` with the
+/// `system.services.systemconfiguration.network` right, the path System
+/// Settings › Network uses. That right's admin credential lasts 30 seconds, so
+/// the fallback prompts on most Start and Stop presses.
 ///
 /// Safety: before changing anything, the per-service `Proxies` dictionaries
 /// are snapshotted to disk. `restore()` replays that snapshot verbatim. If the
@@ -63,14 +64,13 @@ public final class SystemProxyConfigurator: @unchecked Sendable {
     /// services configured (e.g. "Wi-Fi").
     @discardableResult
     public func enable(host: String, port: Int, skipping: [String] = []) throws -> [String] {
-        let prefs = try openPreferences()
-        let services = try configurableServices(in: prefs)
+        let services = try configurableServices(in: try readPreferences())
         guard !services.isEmpty else { throw Failure.noConfigurableServices }
 
         // Snapshot first, and only the first time: re-enabling on top of our own
         // settings must not overwrite the user's real ones.
         var snapshot = loadSnapshot() ?? [:]
-        var names: [String] = []
+        var changes: [Change] = []
         for service in services {
             guard let proto = SCNetworkServiceCopyProtocol(service, kSCNetworkProtocolTypeProxies) else { continue }
             let id = SCNetworkServiceGetServiceID(service) as String? ?? ""
@@ -80,30 +80,27 @@ public final class SystemProxyConfigurator: @unchecked Sendable {
             }
             // Start from the user's settings, so hosts skipped earlier don't stay.
             let applied = SystemProxySettings.applying(host: host, port: port, to: snapshot[id] ?? current, skipping: skipping)
-            SCNetworkProtocolSetConfiguration(proto, applied as CFDictionary)
-            names.append(SCNetworkServiceGetName(service) as String? ?? id)
+            changes.append(Change(id: id, name: SCNetworkServiceGetName(service) as String? ?? id, config: applied))
         }
         try saveSnapshot(snapshot)
-        try commit(prefs)
-        return names
+        try apply(changes)
+        return changes.map(\.name)
     }
 
     /// Put every service back exactly as it was before `enable`, then discard
     /// the snapshot. No-op when there is nothing to restore.
     public func restore() throws {
         guard let snapshot = loadSnapshot() else { return }
-        let prefs = try openPreferences()
-        guard let set = SCNetworkSetCopyCurrent(prefs),
+        guard let set = SCNetworkSetCopyCurrent(try readPreferences()),
               let services = SCNetworkSetCopyServices(set) as? [SCNetworkService] else {
             throw Failure.preferencesUnavailable
         }
-        for service in services {
+        let changes = services.compactMap { service -> Change? in
             let id = SCNetworkServiceGetServiceID(service) as String? ?? ""
-            guard let original = snapshot[id],
-                  let proto = SCNetworkServiceCopyProtocol(service, kSCNetworkProtocolTypeProxies) else { continue }
-            SCNetworkProtocolSetConfiguration(proto, original.isEmpty ? nil : original as CFDictionary)
+            guard let original = snapshot[id] else { return nil }
+            return Change(id: id, name: SCNetworkServiceGetName(service) as String? ?? id, config: original)
         }
-        try commit(prefs)
+        try apply(changes)
         try? FileManager.default.removeItem(at: snapshotURL)
     }
 
@@ -131,7 +128,62 @@ public final class SystemProxyConfigurator: @unchecked Sendable {
 
     // MARK: - SystemConfiguration plumbing
 
-    private func openPreferences() throws -> SCPreferences {
+    private struct Change {
+        let id: String
+        let name: String
+        let config: [String: Any]
+    }
+
+    /// `networksetup` is Apple-signed and entitled to change proxy settings for
+    /// an admin user without an authorization prompt, so Start and Stop stay
+    /// silent. If it refuses (a standard account), fall back to the
+    /// authorized SystemConfiguration path, which prompts for an admin.
+    private func apply(_ changes: [Change]) throws {
+        if changes.allSatisfy({ Self.applyWithNetworksetup($0) }) { return }
+        let prefs = try authorizedPreferences()
+        guard let set = SCNetworkSetCopyCurrent(prefs),
+              let services = SCNetworkSetCopyServices(set) as? [SCNetworkService] else {
+            throw Failure.preferencesUnavailable
+        }
+        let byID = Dictionary(changes.map { ($0.id, $0.config) }, uniquingKeysWith: { _, last in last })
+        for service in services {
+            let id = SCNetworkServiceGetServiceID(service) as String? ?? ""
+            guard let config = byID[id],
+                  let proto = SCNetworkServiceCopyProtocol(service, kSCNetworkProtocolTypeProxies) else { continue }
+            SCNetworkProtocolSetConfiguration(proto, config.isEmpty ? nil : config as CFDictionary)
+        }
+        try commit(prefs)
+    }
+
+    private static func applyWithNetworksetup(_ change: Change) -> Bool {
+        SystemProxySettings.networksetupCommands(service: change.name, config: change.config).allSatisfy(runNetworksetup)
+    }
+
+    private static func runNetworksetup(_ arguments: [String]) -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/sbin/networksetup")
+        process.arguments = arguments
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        do {
+            try process.run()
+        } catch {
+            return false
+        }
+        let output = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        process.waitUntilExit()
+        return process.terminationStatus == 0 && !output.contains("Error")
+    }
+
+    private func readPreferences() throws -> SCPreferences {
+        guard let prefs = SCPreferencesCreate(nil, "Weaver" as CFString, nil) else {
+            throw Failure.preferencesUnavailable
+        }
+        return prefs
+    }
+
+    private func authorizedPreferences() throws -> SCPreferences {
         let auth = try ensureAuthorization()
         guard let prefs = SCPreferencesCreateWithAuthorization(nil, "Weaver" as CFString, nil, auth) else {
             throw Failure.preferencesUnavailable
@@ -164,8 +216,6 @@ public final class SystemProxyConfigurator: @unchecked Sendable {
         }
     }
 
-    /// One admin prompt per process: the granted right lives in the
-    /// `AuthorizationRef` for as long as we hold it.
     private func ensureAuthorization() throws -> AuthorizationRef {
         if let authorization { return authorization }
 

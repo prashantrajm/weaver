@@ -71,4 +71,39 @@ final class SystemProxySettingsTests: XCTestCase {
         ]
         XCTAssertTrue(SystemProxySettings.pointsAt(host: "127.0.0.1", port: 9090, in: live))
     }
+
+    func testNetworksetupCommandsPointBothProxiesAtWeaver() {
+        let applied = SystemProxySettings.applying(host: "127.0.0.1", port: 9090, to: [:], skipping: ["*.apple.com"])
+        let commands = SystemProxySettings.networksetupCommands(service: "Wi-Fi", config: applied)
+        XCTAssertEqual(commands, [
+            ["-setwebproxy", "Wi-Fi", "127.0.0.1", "9090"],
+            ["-setwebproxystate", "Wi-Fi", "on"],
+            ["-setsecurewebproxy", "Wi-Fi", "127.0.0.1", "9090"],
+            ["-setsecurewebproxystate", "Wi-Fi", "on"],
+            ["-setproxybypassdomains", "Wi-Fi"] + SystemProxySettings.requiredExceptions + ["*.apple.com"],
+        ])
+    }
+
+    func testNetworksetupCommandsRestoreAnEmptySnapshot() {
+        XCTAssertEqual(SystemProxySettings.networksetupCommands(service: "Wi-Fi", config: [:]), [
+            ["-setwebproxystate", "Wi-Fi", "off"],
+            ["-setsecurewebproxystate", "Wi-Fi", "off"],
+            ["-setproxybypassdomains", "Wi-Fi", "Empty"],
+        ])
+    }
+
+    func testNetworksetupCommandsRestoreTheUsersOwnProxy() {
+        let original: [String: Any] = [
+            Key.httpEnable: NSNumber(value: 0), Key.httpProxy: "proxy.corp.example", Key.httpPort: NSNumber(value: 3128),
+            Key.httpsEnable: NSNumber(value: 1), Key.httpsProxy: "proxy.corp.example", Key.httpsPort: NSNumber(value: 3128),
+            Key.exceptionsList: ["*.corp.example"],
+        ]
+        XCTAssertEqual(SystemProxySettings.networksetupCommands(service: "Ethernet", config: original), [
+            ["-setwebproxy", "Ethernet", "proxy.corp.example", "3128"],
+            ["-setwebproxystate", "Ethernet", "off"],
+            ["-setsecurewebproxy", "Ethernet", "proxy.corp.example", "3128"],
+            ["-setsecurewebproxystate", "Ethernet", "on"],
+            ["-setproxybypassdomains", "Ethernet", "*.corp.example"],
+        ])
+    }
 }

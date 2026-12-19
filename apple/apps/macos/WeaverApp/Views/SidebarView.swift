@@ -261,8 +261,6 @@ private struct CapturePanel: View {
         }
     }
 
-    /// Uses the System Settings › Network mechanism (one admin prompt per
-    /// launch) and restores the previous settings on stop or quit.
     private var macHelp: String {
         switch controller.systemProxyState {
         case .on(let services):
@@ -272,7 +270,7 @@ private struct CapturePanel: View {
         case .failed(let why):
             return "Couldn't route this Mac through Weaver: \(why). Turn it off and on to retry."
         case .off:
-            return "Capture this Mac's own traffic: sets the system HTTP/HTTPS proxy automatically while the proxy runs (asks for admin once), and restores it on stop or quit."
+            return "Capture this Mac's own traffic: sets the system HTTP/HTTPS proxy automatically while the proxy runs, and restores it on stop or quit."
         }
     }
 }
