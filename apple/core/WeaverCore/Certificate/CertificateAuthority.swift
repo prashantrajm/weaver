@@ -182,6 +182,11 @@ public final class CertificateAuthority: @unchecked Sendable {
     public static func load(certificatePEM: String, privateKeyPEM: String) throws -> CertificateAuthority {
         let key = try P256.Signing.PrivateKey(pemRepresentation: privateKeyPEM)
         let cert = try Certificate(pemEncoded: certificatePEM)
+        guard cert.publicKey == Certificate.PublicKey(key.publicKey) else { throw LoadError.keyMismatch }
         return CertificateAuthority(certificate: cert, signingKey: key)
+    }
+
+    public enum LoadError: Error, Equatable {
+        case keyMismatch
     }
 }

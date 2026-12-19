@@ -229,6 +229,10 @@ private struct CapturePanel: View {
                 Text("Certificate trusted").foregroundStyle(.ink)
             }
             .font(.system(size: 11.5, weight: .medium))
+            .help("Verified: this Mac accepts certificates Weaver issues, so HTTPS from Mac apps can be decrypted.")
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                controller.refreshTrustState()
+            }
         case .installedNotTrusted, .notInstalled:
             Button(action: controller.installAndTrustCA) {
                 HStack(spacing: 6) {
@@ -242,7 +246,10 @@ private struct CapturePanel: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .help("Adds the CA to the Mac's System keychain. Only needed to capture Mac apps. For iPhone or Android capture, install the CA on the device instead.")
+            .help("Adds Weaver's certificate to your login keychain and trusts it for HTTPS. macOS asks for your password to confirm. Only needed to capture Mac apps; for iPhone or Android, install it on the device instead.")
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                controller.refreshTrustState()
+            }
         }
     }
 
@@ -254,8 +261,6 @@ private struct CapturePanel: View {
         }
     }
 
-    /// Uses the System Settings › Network mechanism (one admin prompt per
-    /// launch) and restores the previous settings on stop or quit.
     private var macHelp: String {
         switch controller.systemProxyState {
         case .on(let services):
@@ -265,7 +270,7 @@ private struct CapturePanel: View {
         case .failed(let why):
             return "Couldn't route this Mac through Weaver: \(why). Turn it off and on to retry."
         case .off:
-            return "Capture this Mac's own traffic: sets the system HTTP/HTTPS proxy automatically while the proxy runs (asks for admin once), and restores it on stop or quit."
+            return "Capture this Mac's own traffic: sets the system HTTP/HTTPS proxy automatically while the proxy runs, and restores it on stop or quit."
         }
     }
 }

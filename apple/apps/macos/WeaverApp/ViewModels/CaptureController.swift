@@ -415,6 +415,15 @@ final class CaptureController: ObservableObject {
                 _ = try? caManager.installAndTrust()
                 trust = caManager.trustState()
             }
+            guard trust == nil || trust == .trusted else {
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    if let trust { self.trustState = trust }
+                    self.systemProxyState = .failed("certificate not trusted")
+                    self.statusMessage = "Certificate not trusted, so this Mac isn't routed through Weaver"
+                }
+                return
+            }
             let outcome = Result { try systemProxy.enable(host: "127.0.0.1", port: port, skipping: skipped) }
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -503,11 +512,14 @@ final class CaptureController: ObservableObject {
     func installAndTrustCA() {
         guard let caManager else { return }
         DispatchQueue.global().async {
-            let ok = (try? caManager.installAndTrust()) ?? false
+            _ = try? caManager.installAndTrust()
             let state = caManager.trustState()
             Task { @MainActor in
                 self.trustState = state
-                self.statusMessage = ok ? "CA installed & trusted" : "CA install cancelled/failed"
+                self.statusMessage = state == .trusted ? "Certificate trusted" : "Certificate not trusted"
+                if state == .trusted, self.isRunning, self.captureThisMac, self.systemProxyState != .configuring {
+                    if case .on = self.systemProxyState {} else { self.enableSystemProxy() }
+                }
             }
         }
     }

@@ -57,4 +57,22 @@ public enum SystemProxySettings {
         return matches(Key.httpEnable, Key.httpProxy, Key.httpPort)
             || matches(Key.httpsEnable, Key.httpsProxy, Key.httpsPort)
     }
+
+    /// `networksetup` invocations that make `service` match `config` for the
+    /// keys Weaver changes: HTTP, HTTPS and the bypass list. A missing or empty
+    /// proxy host turns that proxy off and leaves its address as it is.
+    public static func networksetupCommands(service: String, config: [String: Any]) -> [[String]] {
+        func proxy(set: String, state: String, _ enableKey: String, _ hostKey: String, _ portKey: String) -> [[String]] {
+            let enabled = (config[enableKey] as? NSNumber)?.intValue == 1
+            guard let host = config[hostKey] as? String, !host.isEmpty,
+                  let port = (config[portKey] as? NSNumber)?.intValue else {
+                return [[state, service, "off"]]
+            }
+            return [[set, service, host, String(port)], [state, service, enabled ? "on" : "off"]]
+        }
+        let exceptions = (config[Key.exceptionsList] as? [String]) ?? []
+        return proxy(set: "-setwebproxy", state: "-setwebproxystate", Key.httpEnable, Key.httpProxy, Key.httpPort)
+            + proxy(set: "-setsecurewebproxy", state: "-setsecurewebproxystate", Key.httpsEnable, Key.httpsProxy, Key.httpsPort)
+            + [["-setproxybypassdomains", service] + (exceptions.isEmpty ? ["Empty"] : exceptions)]
+    }
 }

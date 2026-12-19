@@ -7,7 +7,7 @@
          System keychain via an admin prompt, which the sandbox forbids
          (that's also why this ships outside the Mac App Store). -->
 
-    <!-- `osascript … with administrator privileges` for CA install/uninstall. -->
+    <!-- `osascript … with administrator privileges` to remove the System-keychain CA older versions installed. -->
     <key>com.apple.security.automation.apple-events</key>
     <true/>
 </dict>
