@@ -108,15 +108,15 @@ private struct DecryptionNote: View {
             return "This is QUIC (HTTP/3 over UDP). QUIC can't be decrypted by a proxy — it's part of the honest ceiling. The connection is captured; its contents aren't."
         }
         if port == 443 {
-            return "This HTTPS connection is captured at the packet level. Decrypting it into full request/response — headers and body — needs the CA-based TLS interception that's the next build step."
+            return "This connection was relayed without decryption, usually because it carried no readable host name. Its requests aren't available."
         }
         if proto == "UDP" && port == 53 {
-            return "A DNS lookup relayed through the tunnel. Full query/answer parsing is a later nicety."
+            return "A DNS lookup relayed through the tunnel."
         }
         if proto == "TCP" && port == 80 {
             return "The app sent this without using the system proxy, so only the first request line was read. Headers and bodies aren't available."
         }
-        return "Captured at the connection level. Full HTTP request/response inspection arrives with the decryption step."
+        return "Captured at the connection level. This traffic has no readable HTTP request."
     }
 }
 #endif
