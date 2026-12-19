@@ -1,124 +1,124 @@
-# Weaver
+<p align="center">
+  <img src=".github/assets/icon.png" width="128" height="128" alt="Weaver app icon">
+</p>
 
-A native HTTPS debugging proxy for macOS, iOS and Android.
+<h1 align="center">Weaver</h1>
 
-Weaver captures HTTP(S) traffic, decrypts it with a root certificate generated
-on your own device, and lets you inspect, replay, edit and mock requests and
-responses in a native interface. Nothing leaves your device: no account, no
-server, no analytics.
+<p align="center">
+  <b>See every request your apps make.</b><br>
+  A native HTTPS debugging proxy for macOS, iOS and Android.<br>
+  It runs on your own device: no account, no server, no analytics.
+</p>
 
-**[Read the user guide →](guide/README.md)**
+<p align="center">
+  <a href="https://github.com/prashantrajm/weaver/releases/latest"><img src="https://img.shields.io/github/v/release/prashantrajm/weaver?style=flat-square&label=release&color=1F6FE5" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/macOS_14+_·_iOS_26+_·_Android_10+-333?style=flat-square" alt="Platforms: macOS 14+, iOS 26+, Android 10+">
+  <a href="https://github.com/prashantrajm/weaver/releases"><img src="https://img.shields.io/github/downloads/prashantrajm/weaver/total?style=flat-square&color=333" alt="Downloads"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/prashantrajm/weaver?style=flat-square&color=333" alt="License: Apache 2.0"></a>
+</p>
 
-## Get Weaver
+<p align="center">
+  <a href="https://github.com/prashantrajm/weaver/releases/download/v1.0.0/Weaver-1.0.0.dmg"><img src="https://img.shields.io/badge/Download_for_macOS-1.0.0-1F6FE5?style=for-the-badge&logo=apple&logoColor=white" height="36" alt="Download Weaver 1.0.0 for macOS"></a>
+</p>
 
-### macOS
+<p align="center">
+  <sub>Signed and notarized · Universal binary for Apple silicon and Intel</sub><br>
+  <a href="guide/README.md">User guide</a> ·
+  <a href="guide/ios/build-and-install.md">iOS</a> ·
+  <a href="guide/android/build-and-install.md">Android</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="https://buymeacoffee.com/rajmauryaf1">Buy me a coffee</a>
+</p>
 
-**[Download Weaver for macOS →](https://github.com/prashantrajm/weaver/releases/latest)**
-
-A signed and notarized DMG. Universal binary for Apple silicon and Intel.
-Requires macOS 14 or later. [Install guide](guide/macos/install.md).
-
-### Android
-
-Weaver for Android isn't on Google Play: Play only accepts VPN-based apps from
-organization accounts, and Weaver is published by an individual developer. You
-build it from source and sign it with your own key, which takes about fifteen
-minutes. Requires Android 10 or later on a 64-bit device.
-[Build and install guide](guide/android/build-and-install.md).
-
-### iOS
-
-Captures on the iPhone or iPad itself through a local VPN. There's no prebuilt
-download: you build it with Xcode and sign it with your own Apple Developer
-Program team. Requires iOS 26 or later.
-[Build and install guide](guide/ios/build-and-install.md).
+<p align="center">
+  <img src=".github/assets/hero.png" width="900" alt="Weaver for macOS showing live traffic from Chrome and curl, with a JSON response from the GitHub API open in the inspector">
+</p>
 
 ## Features
 
-### Capture
+<table>
+<tr>
+<td width="40%" valign="middle">
+<h3>Every app, every request</h3>
+Each request is tagged with the app that made it, with its real icon, and
+grouped by app and by domain. Capture the Mac itself, phones on the same
+Wi-Fi, or an iPhone or Android phone on its own.
+</td>
+<td width="60%"><img src=".github/assets/capture.png" alt="Traffic grouped by app and domain"></td>
+</tr>
+<tr>
+<td width="40%" valign="middle">
+<h3>Read any payload</h3>
+JSON and XML as formatted text or a collapsible tree, with search inside the
+body. Images, video, fonts and HTML pages preview in place, with scripts and
+network access off.
+</td>
+<td width="60%"><img src=".github/assets/inspect.png" alt="A JSON response shown as a collapsible tree"></td>
+</tr>
+<tr>
+<td width="40%" valign="middle">
+<h3>GraphQL and gRPC, decoded</h3>
+GraphQL requests are labelled by operation, with the document, variables and
+errors laid out. gRPC messages decode without a <code>.proto</code>.
+</td>
+<td width="60%"><img src=".github/assets/graphql.png" alt="A GraphQL query with its variables"></td>
+</tr>
+<tr>
+<td width="40%" valign="middle">
+<h3>Live streams</h3>
+WebSocket messages, Server-Sent Events and streaming gRPC calls appear as
+they arrive.
+</td>
+<td width="60%"><img src=".github/assets/events.png" alt="Server-Sent Events arriving live"></td>
+</tr>
+</table>
 
-- **macOS:** captures the Mac it runs on automatically. The system HTTP/HTTPS
-  proxy is set when capture starts and restored when it stops or the app quits.
-  Phones and tablets on the same Wi-Fi can use the Mac as their proxy
-- **iOS:** captures the iPhone or iPad itself through a local VPN, with no Mac
-  and no jailbreak. Capture keeps running in the background, and paused
-  breakpoints notify you
-- **Android:** captures the phone itself through a local VPN, with no computer
-  and no root. Start and stop from the app or a Quick Settings tile, and keep it
-  running with always-on VPN
-- HTTP/1.1, HTTP/2 and WebSocket everywhere; Server-Sent Events, gRPC and
-  gRPC-Web on macOS and iOS
-- HTTPS decryption via a per-install root CA generated on your device. Its
-  private key never leaves it
-- Guided certificate setup and a trust check on every platform
-- Requests attributed to the app that made them, with its real icon on the Mac
-- Skips Apple's own services on the Mac and iOS, and blocks HTTP/3 so apps stay on TCP,
-  where traffic can be read
+**Change traffic** *(macOS and iOS)*. Resend a request, edit it or write one
+from scratch. Answer matching URLs with a local file (Map Local), pause requests
+and responses at a breakpoint, and bypass, block or allow hosts.
 
-### Inspect
+**Keep your work** *(macOS and iOS)*. Save requests into folders, pin, highlight
+and annotate them, save whole sessions and open HAR files. Copy any request as
+cURL, `fetch`, Python, Swift or Go.
 
-The macOS and iOS inspectors have everything below. The Android inspector covers
-search and filters, headers, formatted, hex and image bodies, WebSocket
-messages, and copying a request as cURL.
+Weaver for Android covers capture, search, filters and the inspector, and
+exports HAR and cURL.
 
-- Traffic grouped by app and by domain, with live filtering and search
-- Search URLs, headers, bodies or all three, and filter by method, status,
-  content type, size and duration
-- Request/response inspector with cookies, form fields (including uploads) and
-  decoded Authorization headers, including JWTs
-- Syntax-highlighted JSON and XML, as text or a collapsible tree, with search
-  inside the body
-- Previews of images, SVG, video, audio, fonts and HTML pages. Pages are drawn
-  with scripts and network access off, so previewing never sends a request
-- Animated previews of Rive (`.riv`) files with artboard and state machine
-  switching
-- **GraphQL:** requests labelled by operation (`query GetUser`), with the
-  document formatted, variables, batches, persisted queries and response
-  `errors` called out
-- **gRPC:** unary and streaming calls pass through live, each message decoded
-  without a `.proto`, with trailers and the call's real status
-- **WebSocket:** messages live as they arrive, with direction and text filters,
-  and each payload viewable as JSON, text or hex. GraphQL subscriptions are
-  decoded
-- **Server-Sent Events:** each event listed as it arrives, with its type, ID
-  and data
-- Copy any request as cURL, JavaScript `fetch`, Python `requests`, Swift
-  `URLSession` or Go `net/http`
+## Get started
 
-### Change *(macOS and iOS)*
+1. **[Download Weaver](https://github.com/prashantrajm/weaver/releases/download/v1.0.0/Weaver-1.0.0.dmg)**,
+   open the disk image and drag Weaver to Applications.
+2. Open Weaver and press **Start Capture**. The first time, macOS asks you to
+   trust Weaver's certificate with Touch ID or your password.
+3. Use any app or browser. Requests appear as they happen. Press **Stop** and
+   your Mac's network settings go back to how they were.
 
-- Resend a request, edit and resend it, or write one from scratch
-- **Map Local:** answer matching URLs with a local file, or with a captured
-  response you edit
-- **Breakpoints:** pause matching requests or responses, edit the method, URL,
-  status, headers or body, then resume or drop them
-- **Host rules:** bypass hosts that pin their certificates, block hosts, or
-  capture only the hosts and apps you list
+To capture an iPhone or iPad from your Mac, see
+[Capture an iPhone, iPad or another computer](guide/macos/capture.md#capture-an-iphone-ipad-or-another-computer).
 
-### Keep
+## Platforms
 
-- Save requests with their responses and organize them in folders *(macOS, iOS)*
-- Pin requests, highlight them in colour and add searchable notes *(macOS, iOS)*
-- Save a capture session to a file and open it later, while live capture
-  carries on *(macOS, iOS)*
-- Open HAR files from browsers and other tools *(macOS, iOS)*, and export HAR
-  from every app
-- Retention limits, scoped deletion and an optional biometric app lock
-  *(Android)*
+| | macOS | iOS | Android |
+|---|---|---|---|
+| **Captures** | This Mac, and devices on the same Wi-Fi | The iPhone or iPad itself, through a local VPN | The phone itself, through a local VPN |
+| **Requires** | macOS 14 or later | iOS 26 or later | Android 10 or later, 64-bit |
+| **Get it** | [Download the DMG](https://github.com/prashantrajm/weaver/releases/download/v1.0.0/Weaver-1.0.0.dmg) | [Build with Xcode](guide/ios/build-and-install.md) | [Build from source](guide/android/build-and-install.md) |
 
-## Limits
+The iOS and Android apps aren't on the App Store or Google Play. You build and
+sign them yourself, and the guides walk you through it.
 
-Weaver doesn't attempt to defeat certificate pinning, and QUIC (HTTP/3) can't
-be decrypted. On Android, most apps only trust system certificates, so their
-HTTPS stays encrypted unless they opt in; browsers and debug builds of your own
-apps decrypt. See
-[What Weaver can't decrypt](guide/certificates-and-privacy.md#what-weaver-cant-decrypt).
+## Privacy
+
+Weaver decrypts HTTPS with a root certificate it generates on your device. Its
+private key never leaves that device, and nothing you capture is sent anywhere.
+[How decryption works](guide/certificates-and-privacy.md).
+
+Weaver doesn't defeat certificate pinning, and HTTP/3 (QUIC) can't be
+decrypted. See [what Weaver can't decrypt](guide/certificates-and-privacy.md#what-weaver-cant-decrypt).
 
 ## Build from source
 
-### macOS
-
-Requires Xcode 16 or later (Swift 6).
+The macOS app builds with Xcode 16 or later (Swift 6):
 
 ```sh
 cd apple
@@ -126,33 +126,14 @@ swift build
 swift run Weaver
 ```
 
-### Android
+For iOS and Android, follow the [iOS](guide/ios/build-and-install.md) and
+[Android](guide/android/build-and-install.md) build guides.
 
-See the [build and install guide](guide/android/build-and-install.md). In short,
-with JDK 17+, the Android SDK, NDK 28.2.13676358 and Go 1.27.5 or later:
+## Support Weaver
 
-```sh
-cd android
-./gradlew :app:assembleRelease   # signs with android/keystore.properties if present
-```
+Weaver is free and open source. If it saves you time, you can buy me a coffee.
 
-### iOS
-
-See the [build and install guide](guide/ios/build-and-install.md). The iOS app is
-an Xcode project under `apple/apps/ios`, generated with
-[XcodeGen](https://github.com/yonaskolb/XcodeGen). It captures through a Network
-Extension packet tunnel, so it has to be signed by a team enrolled in the Apple
-Developer Program; a free Apple ID can't provision the Network Extension or App
-Group capabilities. Pick a bundle ID you own; the extension and App Group are
-derived from it:
-
-```sh
-export DEVELOPMENT_TEAM=YOURTEAMID
-export WEAVER_BUNDLE_ID=com.yourname.weaver
-cd apple/apps/ios
-xcodegen generate
-open Weaver.xcodeproj   # run the Weaver-iOS scheme on a device
-```
+<a href="https://buymeacoffee.com/rajmauryaf1"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" height="48" alt="Buy me a coffee"></a>
 
 ## Feedback
 
@@ -161,4 +142,4 @@ Report bugs and request features in
 
 ## License
 
-Apache License 2.0. See [LICENSE](./LICENSE).
+[Apache License 2.0](LICENSE)
