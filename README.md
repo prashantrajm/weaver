@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>See every request your apps make.</b><br>
-  The open-source alternative to Charles Proxy.<br>
+  The open-source alternative to Proxyman, Charles and Fiddler.<br>
   A native HTTPS debugging proxy for macOS, iOS and Android.<br>
   It runs on your own device: no account, no server, no analytics.
 </p>
