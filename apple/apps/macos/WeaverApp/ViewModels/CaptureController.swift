@@ -28,6 +28,12 @@ final class CaptureController: ObservableObject {
     @Published private(set) var isRunning = false
     @Published private(set) var statusMessage = "Not running"
     @Published private(set) var trustState: CAManager.TrustState = .notInstalled
+    @Published private(set) var trustChecked = false
+    @Published private(set) var isTrustingCA = false
+    @Published private(set) var trustAttemptFailed = false
+    @Published private(set) var isRemovingCA = false
+    /// The settings page shown in place of the traffic, or nil for the traffic.
+    @Published var settingsSection: SettingsSection?
     @Published var isRecording = true
     @Published var blockHTTP3 = HTTP3Policy.blockHTTP3.value {
         didSet { HTTP3Policy.blockHTTP3.value = blockHTTP3 }
@@ -130,7 +136,7 @@ final class CaptureController: ObservableObject {
     private var server: ProxyServer?
     private var eventBridge: EventBridge?
 
-    var caCertificatePath: String { caManager?.certificatePEMURL.path ?? "" }
+    var caCertificateURL: URL? { caManager?.certificatePEMURL }
 
     init() {
         let rules = UserDefaults.standard.data(forKey: Self.mapLocalKey)
@@ -171,6 +177,7 @@ final class CaptureController: ObservableObject {
         case .success(let (manager, trust)):
             self.caManager = manager
             self.trustState = trust
+            self.trustChecked = true
             self.statusMessage = "Ready — press Start"
         case .failure(let error):
             self.statusMessage = "CA init failed: \(error)"
@@ -415,6 +422,15 @@ final class CaptureController: ObservableObject {
                 _ = try? caManager.installAndTrust()
                 trust = caManager.trustState()
             }
+            guard trust == nil || trust == .trusted else {
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    if let trust { self.trustState = trust }
+                    self.systemProxyState = .failed("certificate not trusted")
+                    self.statusMessage = "Certificate not trusted, so this Mac isn't routed through Weaver"
+                }
+                return
+            }
             let outcome = Result { try systemProxy.enable(host: "127.0.0.1", port: port, skipping: skipped) }
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -501,13 +517,40 @@ final class CaptureController: ObservableObject {
     // MARK: - Trust management
 
     func installAndTrustCA() {
-        guard let caManager else { return }
+        guard let caManager, !isTrustingCA else { return }
+        isTrustingCA = true
+        trustAttemptFailed = false
         DispatchQueue.global().async {
-            let ok = (try? caManager.installAndTrust()) ?? false
+            _ = try? caManager.installAndTrust()
             let state = caManager.trustState()
             Task { @MainActor in
+                self.isTrustingCA = false
+                self.trustAttemptFailed = state != .trusted
                 self.trustState = state
-                self.statusMessage = ok ? "CA installed & trusted" : "CA install cancelled/failed"
+                self.statusMessage = state == .trusted ? "Certificate trusted" : "Certificate not trusted"
+                if state == .trusted, self.isRunning, self.captureThisMac, self.systemProxyState != .configuring {
+                    if case .on = self.systemProxyState {} else { self.enableSystemProxy() }
+                }
+            }
+        }
+    }
+
+    /// Takes this Mac off the proxy first, since browsing through Weaver with
+    /// an untrusted CA fails, then removes the CA's trust and certificate.
+    func removeCA() {
+        guard let caManager, !isRemovingCA, !isTrustingCA else { return }
+        isRemovingCA = true
+        disableSystemProxy { [weak self] in
+            DispatchQueue.global().async {
+                let removed = caManager.uninstall()
+                let state = caManager.trustState()
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.isRemovingCA = false
+                    self.trustAttemptFailed = false
+                    self.trustState = state
+                    self.statusMessage = removed ? "Certificate removed" : "Certificate still trusted"
+                }
             }
         }
     }

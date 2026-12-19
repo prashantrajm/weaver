@@ -6,12 +6,14 @@ import InspectorKit
 struct BreakpointListView: View {
     @EnvironmentObject var controller: CaptureController
     @EnvironmentObject var store: BreakpointStore
-    let close: () -> Void
+    var close: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Breakpoints").font(.system(size: 13, weight: .semibold))
+                if close != nil {
+                    Text("Breakpoints").font(.system(size: 13, weight: .semibold))
+                }
                 Spacer()
                 Button("Add Rule", systemImage: "plus") { open(.blank()) }
                     .buttonStyle(.pill)
@@ -36,14 +38,14 @@ struct BreakpointListView: View {
                 .frame(minHeight: 120, maxHeight: 280)
             }
 
-            HStack {
-                Spacer()
-                Button("Done", action: close).keyboardShortcut(.defaultAction).buttonStyle(.pill(.primary))
+            if let close {
+                HStack {
+                    Spacer()
+                    Button("Done", action: close).keyboardShortcut(.defaultAction).buttonStyle(.pill(.primary))
+                }
             }
         }
-        .padding(16)
-        .frame(width: 460)
-        .background(Color.floating.padding(-80))
+        .popoverChrome(width: 460, isEmbedded: close == nil)
     }
 
     private func row(_ rule: BreakpointRule) -> some View {
@@ -75,7 +77,7 @@ struct BreakpointListView: View {
 
     /// The sheet can't open while the popover is still on screen.
     private func open(_ form: BreakpointForm) {
-        close()
+        close?()
         Task { @MainActor in controller.breakpointForm = form }
     }
 }

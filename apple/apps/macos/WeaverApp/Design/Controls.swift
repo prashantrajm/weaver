@@ -151,6 +151,17 @@ extension View {
             .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.ink.opacity(0.07)) }
     }
 
+    /// A popover's padding, width and surface; embedded in a page it takes
+    /// the page's width and background instead.
+    @ViewBuilder
+    func popoverChrome(width: CGFloat, isEmbedded: Bool) -> some View {
+        if isEmbedded {
+            self
+        } else {
+            padding(16).frame(width: width).background(Color.floating.padding(-80))
+        }
+    }
+
     /// A sheet's surface.
     func sheetSurface() -> some View {
         foregroundStyle(.ink).background(Color.floating).presentationBackground(Color.floating)

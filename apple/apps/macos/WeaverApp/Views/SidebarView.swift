@@ -15,8 +15,13 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
+            HStack(spacing: 2) {
                 Spacer()
+                Button("Settings", systemImage: "gearshape") {
+                    controller.settingsSection = controller.settingsSection == nil ? .general : nil
+                }
+                .buttonStyle(.icon(isOn: controller.settingsSection != nil))
+                .help("Settings (⌘,)")
                 Button("New Request", systemImage: "square.and.pencil", action: controller.compose)
                     .buttonStyle(.icon)
                     .help("Write a request and send it (⌘N)")
@@ -130,10 +135,14 @@ private struct SidebarRow<Icon: View>: View {
     let isSelected: Bool
     let action: () -> Void
     @ViewBuilder let icon: () -> Icon
+    @EnvironmentObject private var controller: CaptureController
     @State private var isHovered = false
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            controller.settingsSection = nil
+            action()
+        } label: {
             HStack(spacing: 9) {
                 icon()
                     .font(.system(size: 12, weight: .medium))
@@ -167,6 +176,7 @@ private struct SidebarRow<Icon: View>: View {
 /// through it, the certificate, and Start / Stop.
 private struct CapturePanel: View {
     @EnvironmentObject var controller: CaptureController
+    @State private var confirmingRemoval = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -224,11 +234,39 @@ private struct CapturePanel: View {
     private var certificate: some View {
         switch controller.trustState {
         case .trusted:
-            HStack(spacing: 6) {
-                Image(systemName: "checkmark.seal.fill").foregroundStyle(.success)
-                Text("Certificate trusted").foregroundStyle(.ink)
+            Menu {
+                Button("Show Certificate in Finder", action: controller.revealCACertificate)
+                Button("Certificate Settings…") { controller.settingsSection = .certificate }
+                Divider()
+                Button("Remove Certificate…", role: .destructive) { confirmingRemoval = true }
+            } label: {
+                HStack(spacing: 6) {
+                    if controller.isRemovingCA {
+                        ProgressView().controlSize(.mini)
+                        Text("Removing certificate…").foregroundStyle(.ink)
+                    } else {
+                        Image(systemName: "checkmark.seal.fill").foregroundStyle(.success)
+                        Text("Certificate trusted").foregroundStyle(.ink)
+                    }
+                    Spacer()
+                    Image(systemName: "ellipsis").font(.system(size: 10, weight: .semibold)).foregroundStyle(.inkFaint)
+                }
+                .font(.system(size: 11.5, weight: .medium))
+                .contentShape(.rect)
             }
-            .font(.system(size: 11.5, weight: .medium))
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .disabled(controller.isRemovingCA)
+            .help("Verified: this Mac accepts certificates Weaver issues, so HTTPS from Mac apps can be decrypted.")
+            .confirmationDialog("Remove Weaver's certificate?", isPresented: $confirmingRemoval) {
+                Button("Remove Certificate", role: .destructive, action: controller.removeCA)
+            } message: {
+                Text("This Mac stops trusting it and HTTPS from this Mac's apps can't be captured until you trust it again. This Mac is taken off the proxy first. macOS asks you to confirm.")
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                controller.refreshTrustState()
+            }
         case .installedNotTrusted, .notInstalled:
             Button(action: controller.installAndTrustCA) {
                 HStack(spacing: 6) {
@@ -242,7 +280,10 @@ private struct CapturePanel: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .help("Adds the CA to the Mac's System keychain. Only needed to capture Mac apps. For iPhone or Android capture, install the CA on the device instead.")
+            .help("Adds Weaver's certificate to your login keychain and trusts it for HTTPS. macOS asks for your password to confirm. Only needed to capture Mac apps; for iPhone or Android, install it on the device instead.")
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                controller.refreshTrustState()
+            }
         }
     }
 
@@ -254,8 +295,6 @@ private struct CapturePanel: View {
         }
     }
 
-    /// Uses the System Settings › Network mechanism (one admin prompt per
-    /// launch) and restores the previous settings on stop or quit.
     private var macHelp: String {
         switch controller.systemProxyState {
         case .on(let services):
@@ -265,7 +304,7 @@ private struct CapturePanel: View {
         case .failed(let why):
             return "Couldn't route this Mac through Weaver: \(why). Turn it off and on to retry."
         case .off:
-            return "Capture this Mac's own traffic: sets the system HTTP/HTTPS proxy automatically while the proxy runs (asks for admin once), and restores it on stop or quit."
+            return "Capture this Mac's own traffic: sets the system HTTP/HTTPS proxy automatically while the proxy runs, and restores it on stop or quit."
         }
     }
 }
