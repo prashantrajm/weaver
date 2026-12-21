@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/prashantrajm/weaver/releases/download/v1.0.0/Weaver-1.0.0.dmg"><img src="https://img.shields.io/badge/Download_for_macOS-1.0.0-1F6FE5?style=for-the-badge&logo=apple&logoColor=white" height="36" alt="Download Weaver 1.0.0 for macOS"></a>
+  <a href="https://github.com/prashantrajm/weaver/releases/download/v1.0.1/Weaver-1.0.1.dmg"><img src="https://img.shields.io/badge/Download_for_macOS-1.0.1-1F6FE5?style=for-the-badge&logo=apple&logoColor=white" height="36" alt="Download Weaver 1.0.1 for macOS"></a>
 </p>
 
 <p align="center">
@@ -93,7 +93,7 @@ exports HAR and cURL.
 
 ## Get started
 
-1. **[Download Weaver](https://github.com/prashantrajm/weaver/releases/download/v1.0.0/Weaver-1.0.0.dmg)**,
+1. **[Download Weaver](https://github.com/prashantrajm/weaver/releases/download/v1.0.1/Weaver-1.0.1.dmg)**,
    open the disk image and drag Weaver to Applications.
 2. Open Weaver and press **Start Capture**. The first time, macOS asks you to
    trust Weaver's certificate with Touch ID or your password.
@@ -109,7 +109,7 @@ To capture an iPhone or iPad from your Mac, see
 |---|---|---|---|
 | **Captures** | This Mac, and devices on the same Wi-Fi | The iPhone or iPad itself, through a local VPN | The phone itself, through a local VPN |
 | **Requires** | macOS 14 or later | iOS 26 or later | Android 10 or later, 64-bit |
-| **Get it** | [Download the DMG](https://github.com/prashantrajm/weaver/releases/download/v1.0.0/Weaver-1.0.0.dmg) | [Build with Xcode](guide/ios/build-and-install.md) | [Build from source](guide/android/build-and-install.md) |
+| **Get it** | [Download the DMG](https://github.com/prashantrajm/weaver/releases/download/v1.0.1/Weaver-1.0.1.dmg) | [Build with Xcode](guide/ios/build-and-install.md) | [Build from source](guide/android/build-and-install.md) |
 
 The iOS and Android apps aren't on the App Store or Google Play. You build and
 sign them yourself, and the guides walk you through it.

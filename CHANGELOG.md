@@ -4,7 +4,9 @@ All notable changes to Weaver. `apple/scripts/publish-release.sh` uses the
 section matching `CFBundleShortVersionString` as the GitHub release notes, so
 keep the top section for the version currently in `Info.plist`.
 
-## Unreleased
+## 1.0.1
+
+AI assistants for Weaver on macOS. The iOS and Android apps are unchanged.
 
 ### macOS
 
@@ -24,6 +26,12 @@ keep the top section for the version currently in `Info.plist`.
   captures only apps pointed at its proxy, leaves this Mac's proxy settings
   alone, and quits when the assistant does. Opening Weaver shows the window
   with the traffic captured so far.
+
+#### Changed
+
+- **Request details** open in a panel of their own below the list, so they no
+  longer look like more rows. Drag the handle above the panel to resize it; the
+  height is remembered.
 
 ## 1.0.0
 
