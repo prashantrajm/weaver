@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ComponentType, type PointerEvent, type ReactNode } from 'react'
 import { motion, useInView, useMotionValue, useReducedMotion, useScroll, type MotionValue } from 'motion/react'
 import {
   AIVisual, AppsVisual, ChangeVisual, DeviceVisual, IPhoneVisual, KeepVisual, PayloadVisual, ProtocolsVisual, type VisualProps,
@@ -80,6 +80,15 @@ function Flyer({ src, index, progress, children }: { src: string; index: number;
   )
 }
 
+/** The cell's outline as traffic: dashes that march, and two packets going opposite ways round. */
+const Net = () => (
+  <svg className="net" aria-hidden>
+    <rect className="net-line" x="0.5" y="0.5" width="100%" height="100%" pathLength={100} />
+    <rect className="net-packet out" x="0.5" y="0.5" width="100%" height="100%" pathLength={100} />
+    <rect className="net-packet back" x="0.5" y="0.5" width="100%" height="100%" pathLength={100} />
+  </svg>
+)
+
 const canHover = typeof window !== 'undefined' && window.matchMedia('(hover: hover)').matches
 
 function Cell({ feature, index, fly, progress }: { feature: Feature; index: number; fly: boolean; progress: MotionValue<number> }) {
@@ -91,13 +100,21 @@ function Cell({ feature, index, fly, progress }: { feature: Feature; index: numb
   const active = !reduce && (canHover ? hovered : inView)
   const { Visual } = feature
 
+  const glow = (e: PointerEvent<HTMLElement>) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    e.currentTarget.style.setProperty('--mx', `${e.clientX - r.left}px`)
+    e.currentTarget.style.setProperty('--my', `${e.clientY - r.top}px`)
+  }
+
   return (
     <article
       ref={ref}
       className={`cell ${feature.area}${active ? ' is-active' : ''}`}
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
+      onPointerMove={canHover ? glow : undefined}
     >
+      <Net />
       <h3>{feature.title}</h3>
       <p>{feature.body}</p>
       {fly ? (
