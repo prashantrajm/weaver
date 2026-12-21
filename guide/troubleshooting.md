@@ -36,6 +36,19 @@ Weaver and quit it again, or open **System Settings › Network › (your networ
 Details › Proxies** and turn off **Web proxy (HTTP)** and **Secure web proxy
 (HTTPS)**.
 
+### An AI assistant can't reach Weaver
+
+- Open **Settings › AI Assistants** and check **Allow AI assistants** is on and
+  **Status** says Listening.
+- If Status says the port is in use, pick another port, then copy the setup
+  again for clients that connect by URL.
+- After **New Token…**, clients set up with the URL and token need the new
+  setup. Ones that launch `weaver-mcp` pick it up by themselves.
+- If the assistant says Weaver isn't running, open Weaver, or add `--headless`
+  after `weaver-mcp` in the assistant's setup so it can start Weaver itself.
+- A background start can wait on a macOS prompt, such as a keychain request.
+  Answer it, then ask the assistant again.
+
 ### A phone can't connect through the proxy
 
 - Check capture is running on the Mac and the phone is on the same Wi-Fi.

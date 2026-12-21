@@ -82,6 +82,12 @@ and responses at a breakpoint, and bypass, block or allow hosts.
 and annotate them, save whole sessions and open HAR files. Copy any request as
 cURL, `fetch`, Python, Swift or Go.
 
+**Ask your AI assistant** *(macOS)*. Turn on **Settings › AI Assistants** and
+Claude, Codex, Cursor or any MCP client can search captured traffic, read
+requests and, if you allow it, resend them. It runs on your Mac only, and an
+assistant can start Weaver in the background when it's closed. See
+[AI Assistants](guide/macos/settings.md#ai-assistants).
+
 Weaver for Android covers capture, search, filters and the inspector, and
 exports HAR and cURL.
 
