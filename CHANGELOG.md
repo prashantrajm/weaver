@@ -4,6 +4,35 @@ All notable changes to Weaver. `apple/scripts/publish-release.sh` uses the
 section matching `CFBundleShortVersionString` as the GitHub release notes, so
 keep the top section for the version currently in `Info.plist`.
 
+## 1.0.1
+
+AI assistants for Weaver on macOS. The iOS and Android apps are unchanged.
+
+### macOS
+
+#### Added
+
+- **AI assistants (MCP).** A built-in MCP server lets Claude Code, Codex,
+  Claude Desktop, Cursor and other MCP clients search captured traffic, read
+  headers and bodies, read WebSocket messages and copy requests as code. It's
+  off until you turn on **Settings › AI Assistants**, listens on `127.0.0.1`
+  only, needs a token, and hides credentials by default. Clients that launch a
+  command use the bundled `weaver-mcp` helper, so no token goes in their
+  config.
+- **Assistant actions**, off by default: resend a captured request with
+  changes to the same server, and route this Mac's traffic through Weaver.
+- **Background start.** With `weaver-mcp --headless`, an assistant's first
+  tool call starts Weaver with no window and no Dock icon when it's closed. It
+  captures only apps pointed at its proxy, leaves this Mac's proxy settings
+  alone, and quits when the assistant does. Opening Weaver shows the window
+  with the traffic captured so far.
+
+#### Changed
+
+- **Request details** open in a panel of their own below the list, so they no
+  longer look like more rows. Drag the handle above the panel to resize it; the
+  height is remembered.
+
 ## 1.0.0
 
 Weaver 1.0 for macOS, and the first releases of Weaver for iOS and Android.

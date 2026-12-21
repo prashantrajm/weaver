@@ -21,7 +21,7 @@ To check the download, compare its checksum with the `.sha256` file attached to
 the release:
 
 ```sh
-shasum -a 256 ~/Downloads/Weaver-1.0.0.dmg
+shasum -a 256 ~/Downloads/Weaver-1.0.1.dmg
 ```
 
 ## First launch
