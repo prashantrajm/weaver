@@ -64,6 +64,7 @@ for fw in "$APP"/Contents/Frameworks/*.framework; do
     [[ -e "$fw" ]] || continue
     codesign --force --timestamp --options runtime --sign "$WEAVER_SIGN_IDENTITY" "$fw"
 done
+codesign --force --timestamp --options runtime --sign "$WEAVER_SIGN_IDENTITY" "$APP/Contents/MacOS/weaver-mcp"
 codesign --force --timestamp --options runtime \
     --entitlements "$ENTITLEMENTS" --sign "$WEAVER_SIGN_IDENTITY" "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"

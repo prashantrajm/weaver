@@ -21,6 +21,7 @@ fi
 LABEL="$CONFIG"; [[ ${#ARCH_FLAGS[@]} -gt 0 ]] && LABEL="$CONFIG, universal"
 echo "Building ($LABEL)…"
 swift build -c "$CONFIG" ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --product Weaver
+swift build -c "$CONFIG" ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --product weaver-mcp
 
 BIN_PATH="$(swift build -c "$CONFIG" ${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"} --show-bin-path)/Weaver"
 APP="$ROOT/build/Weaver.app"
@@ -32,6 +33,8 @@ FRAMEWORKS="$APP/Contents/Frameworks"
 rm -rf "$APP"
 mkdir -p "$MACOS" "$RES"
 cp "$BIN_PATH" "$MACOS/Weaver"
+# The stdio MCP helper that AI clients launch (see WeaverMCPHelper).
+cp "$(dirname "$BIN_PATH")/weaver-mcp" "$MACOS/weaver-mcp"
 
 # Dynamic frameworks from binary package dependencies (RiveRuntime) sit next
 # to the built executable; bundle them and point the executable's rpath at
@@ -63,6 +66,7 @@ if [[ "${WEAVER_SKIP_SIGN:-0}" != "1" ]]; then
     for fw in "$FRAMEWORKS"/*.framework; do
         [[ -e "$fw" ]] && codesign --force --sign - "$fw" >/dev/null 2>&1 || true
     done
+    codesign --force --sign - "$MACOS/weaver-mcp" >/dev/null 2>&1 || true
     codesign --force --sign - "$APP" >/dev/null 2>&1 || true
 fi
 
