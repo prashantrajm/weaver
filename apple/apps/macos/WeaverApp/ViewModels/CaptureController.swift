@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import WeaverCore
 import InspectorKit
+import WeaverMCP
 import UniformTypeIdentifiers
 
 /// Owns the CA, the proxy, and the live capture state. Bridges proxy events
@@ -17,6 +18,7 @@ final class CaptureController: ObservableObject {
     @Published var sessionError: String?
     let marks = FlowMarks()
     let saved = SavedRequests(directory: CaptureController.supportDirectory().appendingPathComponent("Saved Requests"))
+    let mcp = MCPService(directory: CaptureController.supportDirectory())
     /// The request being named before it is saved, or renamed.
     @Published var savedForm: SavedRequestForm?
     /// The request open in the editor.
@@ -71,15 +73,21 @@ final class CaptureController: ObservableObject {
 
     /// Route this Mac's own traffic through Weaver whenever the proxy runs.
     /// On by default: the Mac that installed Weaver should be captured with
-    /// zero setup. Persisted so an explicit opt-out sticks.
+    /// zero setup. Persisted so an explicit opt-out sticks, except during a
+    /// headless run, which starts with it off and leaves the saved choice alone.
     @Published var captureThisMac: Bool = UserDefaults.standard.object(forKey: "captureThisMac") as? Bool ?? true {
         didSet {
-            UserDefaults.standard.set(captureThisMac, forKey: "captureThisMac")
+            if !isHeadless { UserDefaults.standard.set(captureThisMac, forKey: "captureThisMac") }
             guard isRunning else { return }
             captureThisMac ? enableSystemProxy() : disableSystemProxy()
         }
     }
     @Published private(set) var systemProxyState: SystemProxyState = .off
+
+    /// Started by an assistant with no window (`--headless`).
+    @Published private(set) var isHeadless = false
+    private var clients: ClientWatch?
+    private var isBootstrapping = false
 
     private var systemProxy: SystemProxyConfigurator?
     /// The configurator isn't thread-safe and the admin prompt blocks, so every
@@ -154,6 +162,29 @@ final class CaptureController: ObservableObject {
         hostFilter.skipsAppleServices = skipAppleServices
         hostFilter.replaceBlock(with: blockList)
         hostFilter.replaceAllow(hosts: allowList, apps: allowedApps)
+        if let launch = HeadlessLaunch(arguments: CommandLine.arguments) {
+            startHeadless(launch)
+        } else {
+            mcp.attach(self)
+        }
+    }
+
+    private func startHeadless(_ launch: HeadlessLaunch) {
+        isHeadless = true
+        // The Mac's traffic goes through Weaver only when someone asks, never
+        // just because an assistant started it.
+        captureThisMac = false
+        let clients = ClientWatch { NSApp.terminate(nil) }
+        self.clients = clients
+        launch.ownerPID.map(clients.watch)
+        mcp.onClient = { [weak self] pid in self?.clients?.watch(pid) }
+        AppWindow.onShow = { [weak self] in self?.endHeadless() }
+        // Serve only once capturing, so the assistant's first call sees traffic flowing.
+        Task {
+            await bootstrap()
+            start()
+            mcp.attach(self)
+        }
     }
 
     private static let mapLocalKey = "mapLocalRules"
@@ -162,7 +193,9 @@ final class CaptureController: ObservableObject {
     /// Loads (or generates) the CA off the main thread. Keychain access can
     /// block on a system prompt, so this must not run during view/window init.
     func bootstrap() async {
-        guard caManager == nil else { return }
+        guard caManager == nil, !isBootstrapping else { return }
+        isBootstrapping = true
+        defer { isBootstrapping = false }
         lanAddress = LocalAddress.primaryIPv4()
         statusMessage = "Preparing certificate authority…"
         let result: Result<(CAManager, CAManager.TrustState), Error> = await Task.detached(priority: .userInitiated) {
@@ -310,11 +343,13 @@ final class CaptureController: ObservableObject {
     // MARK: - Sending requests
 
     /// Sent requests are listed even while recording is paused.
-    func send(_ request: ValidatedRequest) {
+    @discardableResult
+    func send(_ request: ValidatedRequest) -> Flow {
         let flow = sender.send(request)
         liveFlows.append(flow)
         session?.flows.append(flow)
         lastSent = flow.id
+        return flow
     }
 
     func resend(_ flow: Flow) {
@@ -588,6 +623,56 @@ final class CaptureController: ObservableObject {
 
     fileprivate func ingestLog(_ message: String) {
         statusMessage = message
+    }
+}
+
+extension CaptureController: MCPCaptureSource {
+    var mcpFlows: [Flow] { flows }
+    var mcpHidesCredentials: Bool { mcp.hidesCredentials }
+    var mcpAllowsSending: Bool { mcp.allowsSending }
+    func mcpSend(_ request: ValidatedRequest) -> Flow { send(request) }
+    var mcpStatus: MCPCaptureStatus {
+        MCPCaptureStatus(isCapturing: isRunning, isRecording: isRecording,
+                         proxyAddress: "\(deviceProxyHost):\(listenPort)",
+                         capturesThisMac: captureThisMac, thisMacState: thisMacState,
+                         openSession: session?.name, isHeadless: isHeadless)
+    }
+
+    private var thisMacState: String {
+        switch systemProxyState {
+        case .off: "off"
+        case .configuring: "configuring"
+        case .on: "on"
+        case .failed(let reason): "failed: \(reason)"
+        }
+    }
+
+    func mcpShowWindow() { AppWindow.show() }
+
+    /// The user can see Weaver now, so it stays open after the assistant leaves.
+    private func endHeadless() {
+        clients?.stop()
+        clients = nil
+        isHeadless = false
+    }
+
+    func mcpQuit() -> Bool {
+        guard isHeadless else { return false }
+        // Give the reply time to reach the assistant.
+        Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            NSApp.terminate(nil)
+        }
+        return true
+    }
+
+    func mcpSetCaptureThisMac(_ on: Bool) {
+        // Already on but not applied, e.g. after a cancelled password prompt: try again.
+        if on, captureThisMac, isRunning {
+            enableSystemProxy()
+        } else {
+            captureThisMac = on
+        }
     }
 }
 

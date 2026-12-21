@@ -3,7 +3,7 @@ import WeaverCore
 import InspectorKit
 
 enum SettingsSection: String, CaseIterable, Identifiable {
-    case general, certificate, devices, hostRules, mapLocal, breakpoints, about
+    case general, certificate, devices, hostRules, mapLocal, breakpoints, assistants, about
 
     var id: Self { self }
 
@@ -15,6 +15,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .hostRules: "Host Rules"
         case .mapLocal: "Map Local"
         case .breakpoints: "Breakpoints"
+        case .assistants: "AI Assistants"
         case .about: "About"
         }
     }
@@ -27,6 +28,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .hostRules: "arrow.triangle.branch"
         case .mapLocal: "arrow.down.doc"
         case .breakpoints: "pause.circle"
+        case .assistants: "sparkles"
         case .about: "info.circle"
         }
     }
@@ -90,6 +92,7 @@ struct SettingsView: View {
             HostRulesEditorView(tab: controller.isAllowListActive ? .allow : .bypass, isEmbedded: true)
         case .mapLocal: MapLocalListView()
         case .breakpoints: BreakpointListView()
+        case .assistants: AssistantSettings()
         case .about: AboutSettings()
         }
     }
@@ -335,7 +338,7 @@ private struct AboutSettings: View {
 
 // MARK: - Building blocks
 
-private struct SettingsGroup<Content: View>: View {
+struct SettingsGroup<Content: View>: View {
     let title: String?
     @ViewBuilder let content: () -> Content
 
@@ -359,11 +362,11 @@ private struct SettingsGroup<Content: View>: View {
     }
 }
 
-private struct RowDivider: View {
+struct RowDivider: View {
     var body: some View { Hairline().padding(.leading, 42) }
 }
 
-private struct SettingsRow<Accessory: View>: View {
+struct SettingsRow<Accessory: View>: View {
     let title: String
     let icon: String
     @ViewBuilder let accessory: () -> Accessory
@@ -386,7 +389,7 @@ private struct SettingsRow<Accessory: View>: View {
     }
 }
 
-private struct SettingsToggle: View {
+struct SettingsToggle: View {
     let title: String
     let icon: String
     let detail: String
