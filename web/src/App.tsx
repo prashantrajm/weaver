@@ -3,7 +3,7 @@ import { motion, useInView, useReducedMotion } from 'motion/react'
 import { MacWindow } from './MacWindow'
 import { Phone } from './Phone'
 import { Features } from './Features'
-import { Apple } from './icons'
+import { Apple, ArrowRight } from './icons'
 
 const repo = 'https://github.com/prashantrajm/weaver'
 const download = `${repo}/releases/latest`
@@ -46,9 +46,9 @@ function Fit({ width, height, children }: { width: number; height: number; child
   )
 }
 
-function DownloadButton({ big }: { big?: boolean }) {
+function DownloadButton() {
   return (
-    <a className={`cta${big ? ' cta-big' : ''}`} href={download}>
+    <a className="cta" href={download}>
       <Apple /> Download for Mac
     </a>
   )
@@ -115,21 +115,19 @@ export default function App() {
         <Features />
 
         <section className="closing">
-          <Rise><img className="closing-icon" src="/icon.png" alt="Weaver app icon" width={88} height={88} /></Rise>
+          <Rise><img className="closing-icon" src="/icon.png" alt="Weaver app icon" width={80} height={80} /></Rise>
           <Rise as="p" className="closing-title" delay={0.06}>Watch the wire.</Rise>
-          <Rise delay={0.12}><DownloadButton big /></Rise>
+          <Rise delay={0.12}>
+            <a className="cta-light" href={download}>Download for Mac <ArrowRight /></a>
+          </Rise>
+          <Rise delay={0.18}>
+            <footer className="footer">
+              <p><a href={repo}>GitHub</a><i /><a href={guide}>Guide</a><i /><a href={`${repo}/blob/main/CHANGELOG.md`}>Changelog</a></p>
+              <p><a href="https://buymeacoffee.com/rajmauryaf1">Buy me a coffee</a><i /><a href={`${repo}/blob/main/LICENSE`}>Apache 2.0</a></p>
+            </footer>
+          </Rise>
         </section>
       </main>
-
-      <footer className="footer">
-        <a href={repo}>GitHub</a>
-        <span>·</span>
-        <a href={`${repo}/blob/main/CHANGELOG.md`}>Changelog</a>
-        <span>·</span>
-        <a href="https://buymeacoffee.com/rajmauryaf1">Buy me a coffee</a>
-        <span>·</span>
-        <a href={`${repo}/blob/main/LICENSE`}>Apache 2.0</a>
-      </footer>
     </>
   )
 }

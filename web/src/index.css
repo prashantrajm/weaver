@@ -142,7 +142,6 @@ h1 .line + .line { color: var(--ink-faint); }
 }
 .cta:hover { filter: brightness(1.08); }
 .cta svg { margin-top: -2px; }
-.cta-big { padding: 14px 28px; font-size: 1.05rem; }
 .fine { font-size: 0.8rem; color: var(--ink-faint); letter-spacing: 0.01em; }
 
 /* Stage: the Mac, with the iPhone standing in front of its corner. */
@@ -505,20 +504,41 @@ h1 .line + .line { color: var(--ink-faint); }
   .cell { padding: 24px 20px 0; }
 }
 
-.closing { display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 40px 16px 140px; text-align: center; }
-.closing-icon { border-radius: 20px; box-shadow: 0 20px 40px -16px rgb(10 95 208 / 0.45); }
-.closing-title { font: 700 clamp(2rem, 5vw, 3.2rem)/1.05 var(--display); letter-spacing: -0.04em; }
-
-.footer {
+/* The end: icon, one line, one button, a few quiet links. Lots of air. */
+.closing {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-  padding: 28px 16px 40px;
-  border-top: 1px solid var(--hairline);
-  font-size: 0.8rem;
-  color: var(--ink-faint);
+  flex-direction: column;
+  align-items: center;
+  padding: clamp(120px, 20vh, 200px) 16px clamp(140px, 24vh, 240px);
+  text-align: center;
 }
+.closing-icon { border-radius: 18px; }
+.closing-title {
+  margin-top: 36px;
+  font: 600 clamp(2.6rem, 6.4vw, 4.6rem)/1.04 var(--display);
+  letter-spacing: -0.045em;
+}
+.cta-light {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 44px;
+  padding: 13px 26px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--canvas);
+  font-size: 1.05rem;
+  font-weight: 500;
+  transition: opacity 150ms ease-out;
+}
+.cta-light:hover { opacity: 0.88; }
+.cta-light:active { transform: scale(0.97); transition: transform 100ms ease-out; }
+.cta-light svg { transition: transform 200ms ease-out; }
+.cta-light:hover svg { transform: translateX(3px); }
+.footer { margin-top: 52px; display: flex; flex-direction: column; gap: 14px; font-size: 0.95rem; color: var(--ink-faint); }
+.footer p { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 14px; }
+.footer i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: 0.8; }
+.footer a { transition: color 150ms ease-out; }
 .footer a:hover { color: var(--ink); }
 
 @media (prefers-reduced-motion: reduce) {
