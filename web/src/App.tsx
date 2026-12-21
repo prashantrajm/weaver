@@ -91,7 +91,7 @@ export default function App() {
           <a className="brand" href="#top"><img src="/icon.png" alt="" width={26} height={26} /><span>Weaver</span></a>
           <a className="nav-link" href={guide}>Guide</a>
           <a className="nav-link" href={repo}>GitHub</a>
-          <a className="nav-cta" href={download}>Download</a>
+          <a className="nav-cta" href={download}>Download <ArrowRight /></a>
         </div>
       </nav>
 
