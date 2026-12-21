@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { motion, useInView, useReducedMotion } from 'motion/react'
+import { motion, useInView, useMotionValueEvent, useReducedMotion, useScroll } from 'motion/react'
 import { MacWindow } from './MacWindow'
 import { Phone } from './Phone'
 import { Features } from './Features'
@@ -54,6 +54,37 @@ function DownloadButton() {
   )
 }
 
+/**
+ * A plain bar across the top of the page; once the page has scrolled a little,
+ * it gathers into a floating pill in the middle, and opens out again at the top.
+ */
+function Nav() {
+  const { scrollY } = useScroll()
+  const reduce = useReducedMotion()
+  const [floating, setFloating] = useState(false)
+  useMotionValueEvent(scrollY, 'change', (y) => {
+    // A little hysteresis so it doesn't flicker at the threshold.
+    if (!floating && y > 120) setFloating(true)
+    else if (floating && y < 60) setFloating(false)
+  })
+  const layout = reduce ? { duration: 0 } : { type: 'spring', bounce: 0, duration: 0.55 } as const
+
+  return (
+    <nav className="nav">
+      <motion.div layout transition={layout} className={`nav-pill${floating ? ' is-floating' : ''}`} style={{ borderRadius: 999 }}>
+        <motion.a layout="position" transition={layout} className="brand" href="#top">
+          <img src="/icon.png" alt="" width={26} height={26} /><span>Weaver</span>
+        </motion.a>
+        <motion.div layout="position" transition={layout} className="nav-links">
+          <a className="nav-link" href={guide}>Guide</a>
+          <a className="nav-link" href={repo}>GitHub</a>
+          <a className="nav-cta" href={download}>Download <ArrowRight /></a>
+        </motion.div>
+      </motion.div>
+    </nav>
+  )
+}
+
 function Stage() {
   const ref = useRef<HTMLDivElement>(null)
   const reduce = useReducedMotion()
@@ -86,14 +117,7 @@ function Stage() {
 export default function App() {
   return (
     <>
-      <nav className="nav">
-        <div className="nav-pill">
-          <a className="brand" href="#top"><img src="/icon.png" alt="" width={26} height={26} /><span>Weaver</span></a>
-          <a className="nav-link" href={guide}>Guide</a>
-          <a className="nav-link" href={repo}>GitHub</a>
-          <a className="nav-cta" href={download}>Download <ArrowRight /></a>
-        </div>
-      </nav>
+      <Nav />
 
       <main id="top">
         <header className="hero">
