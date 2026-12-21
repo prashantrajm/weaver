@@ -18,6 +18,7 @@ let package = Package(
         .library(name: "InspectorKit", targets: ["InspectorKit"]),
         .library(name: "WeaverIOS", targets: ["WeaverIOS"]),
         .executable(name: "Weaver", targets: ["WeaverApp"]),
+        .executable(name: "weaver-mcp", targets: ["WeaverMCPHelper"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.65.0"),
@@ -64,14 +65,30 @@ let package = Package(
             dependencies: ["WeaverCore", "InspectorKit"],
             path: "apps/ios/WeaverIOS"
         ),
+        // The MCP server the macOS app runs for AI assistants.
+        .target(
+            name: "WeaverMCP",
+            dependencies: [
+                "WeaverCore",
+                "InspectorKit",
+                .product(name: "NIO", package: "swift-nio"),
+                .product(name: "NIOHTTP1", package: "swift-nio"),
+            ],
+            path: "apps/macos/WeaverMCP"
+        ),
+        // Bundled into Weaver.app: MCP over stdio, relayed to the app's server.
+        .executableTarget(
+            name: "WeaverMCPHelper",
+            path: "apps/macos/WeaverMCPHelper"
+        ),
         .executableTarget(
             name: "WeaverApp",
-            dependencies: ["WeaverCore", "InspectorKit"],
+            dependencies: ["WeaverCore", "InspectorKit", "WeaverMCP"],
             path: "apps/macos/WeaverApp"
         ),
         .testTarget(
             name: "WeaverCoreTests",
-            dependencies: ["WeaverCore", "InspectorKit"],
+            dependencies: ["WeaverCore", "InspectorKit", "WeaverMCP"],
             path: "tests/WeaverCoreTests"
         ),
     ]
