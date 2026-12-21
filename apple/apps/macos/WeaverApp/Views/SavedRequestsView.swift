@@ -28,9 +28,10 @@ struct SavedRequestsView: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 6)
             Hairline()
-            VSplitView {
-                list.frame(minHeight: 180)
-                DetailPaneView(flow: opened, isSaved: true).frame(minHeight: 180)
+            ListDetailSplit {
+                list
+            } detail: {
+                DetailPaneView(flow: opened, isSaved: true)
             }
         }
         .task(id: selection) {

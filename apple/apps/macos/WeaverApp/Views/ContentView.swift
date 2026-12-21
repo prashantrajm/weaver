@@ -119,7 +119,7 @@ struct ContentView: View {
                     EmptyCapture(isRunning: controller.isRunning)
                 }
             } else {
-                VSplitView {
+                ListDetailSplit {
                     TrafficListView(flows: visibleFlows, selection: $model.selectedFlowID)
                         .overlay {
                             if visibleFlows.isEmpty, !model.search.isSearching {
@@ -130,9 +130,8 @@ struct ContentView: View {
                                 }
                             }
                         }
-                        .frame(minHeight: 180)
+                } detail: {
                     DetailPaneView(flow: model.selectedFlow(in: controller.flows))
-                        .frame(minHeight: 180)
                 }
             }
         }
