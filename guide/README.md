@@ -30,7 +30,7 @@ This guide covers Weaver 1.0 for macOS, iOS and Android.
 3. [Inspect traffic](android/inspect.md)
 4. [Rules and settings](android/rules-and-settings.md)
 
-## Both platforms
+## All platforms
 
 - [Certificates, HTTPS and privacy](certificates-and-privacy.md): how decryption
   works, what it can't decrypt, and how to remove the certificate
