@@ -22,12 +22,12 @@ const mac: Seed[] = [
   { method: 'POST', host: 'api.linear.app', path: '/graphql', client: 'Linear', status: 200, ms: 88, size: '12.4 KB', proto: 'H2' },
   { method: 'GET', host: 'en.wikipedia.org', path: '/wiki/Spider_web', client: 'Safari', status: 200, ms: 142, size: '84.1 KB', proto: 'H2' },
   { method: 'GET', host: 'fonts.gstatic.com', path: '/s/inter/v13/UcC73Fw.woff2', client: 'Google Chrome', status: 304, ms: 12, size: '0 B', proto: 'H2' },
-  { method: 'PUT', host: 'api.example.dev', path: '/v2/users/418/settings', client: 'curl', status: 204, ms: 64, size: '0 B', proto: 'H1' },
+  { method: 'GET', host: 'api.example.dev', path: '/v2/orders?limit=20', client: 'curl', status: 200, ms: 64, size: '4.8 KB', proto: 'H1' },
   { method: 'GET', host: 'api.open-meteo.com', path: '/v1/forecast?latitude=52.5', client: 'Safari', status: 200, ms: 203, size: '3.2 KB', proto: 'H2' },
   { method: 'POST', host: 'collector.github.com', path: '/github/collect', client: 'Google Chrome', status: 202, ms: 47, size: '24 B', proto: 'H2' },
   { method: 'GET', host: 'api.example.dev', path: '/v2/orders?limit=20', client: 'Xcode', status: 401, ms: 38, size: '96 B', proto: 'H1' },
   { method: 'GET', host: 'avatars.githubusercontent.com', path: '/u/42816656?v=4', client: 'Google Chrome', status: 200, ms: 118, size: '15.3 KB', proto: 'H2' },
-  { method: 'DELETE', host: 'api.example.dev', path: '/v2/sessions/current', client: 'curl', status: 500, ms: 412, size: '212 B', proto: 'H1' },
+  { method: 'DELETE', host: 'api.example.dev', path: '/v2/sessions/current', client: 'Xcode', status: 500, ms: 412, size: '212 B', proto: 'H1' },
   { method: 'GET', host: 'news.ycombinator.com', path: '/item?id=42137321', client: 'Google Chrome', status: 200, ms: 176, size: '41.0 KB', proto: 'H2' },
 ]
 

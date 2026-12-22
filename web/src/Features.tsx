@@ -7,14 +7,14 @@ import {
 interface Feature { src: string; area: string; title: string; body: string; Visual: ComponentType<VisualProps> }
 
 const features: Feature[] = [
-  { src: 'apps', area: 'a-apps', title: 'Every app, every request', body: 'Each request carries the app that made it, grouped by app and by domain.', Visual: AppsVisual },
-  { src: 'payload', area: 'a-payload', title: 'Read any payload', body: 'JSON and XML as text or a tree. Images, video and fonts preview in place.', Visual: PayloadVisual },
-  { src: 'protocols', area: 'a-protocols', title: 'GraphQL, gRPC, streams', body: 'GraphQL by operation, gRPC without a .proto, WebSocket and SSE live.', Visual: ProtocolsVisual },
-  { src: 'change', area: 'a-change', title: 'Change traffic', body: 'Pause at a breakpoint, edit and resend, or answer with a local file.', Visual: ChangeVisual },
-  { src: 'ai', area: 'a-ai', title: 'Ask your AI assistant', body: 'Claude, Codex or any MCP client can read your traffic, and resend if you allow.', Visual: AIVisual },
-  { src: 'keep', area: 'a-keep', title: 'Keep your work', body: 'Folders, pins and notes, whole sessions, and any request copied as code.', Visual: KeepVisual },
-  { src: 'iphone', area: 'a-iphone', title: 'On iPhone, on its own', body: "Capture the phone's own traffic, with no Mac and no cable.", Visual: IPhoneVisual },
-  { src: 'device', area: 'a-device', title: 'Stays on your device', body: 'No account, no server, no analytics. The key never leaves your device.', Visual: DeviceVisual },
+  { src: 'apps', area: 'a-apps', title: 'Capture by app and domain', body: 'See which app sent each request. Filter by method, status or type, and search headers and bodies.', Visual: AppsVisual },
+  { src: 'payload', area: 'a-payload', title: 'Inspect every detail', body: 'JSON and XML as text or a tree, with JWTs, cookies and forms parsed.', Visual: PayloadVisual },
+  { src: 'protocols', area: 'a-protocols', title: 'GraphQL, gRPC and SSE', body: 'Operations by name, gRPC without a .proto, and WebSocket messages live.', Visual: ProtocolsVisual },
+  { src: 'change', area: 'a-change', title: 'Breakpoints and Map Local', body: 'Pause and edit requests or responses, or mock one with a local file.', Visual: ChangeVisual },
+  { src: 'ai', area: 'a-ai', title: 'MCP for AI assistants', body: 'Claude, Codex or Cursor can search your traffic, and resend if you allow.', Visual: AIVisual },
+  { src: 'keep', area: 'a-keep', title: 'Save sessions, copy as code', body: 'Keep a capture with your notes, and copy any request as cURL, fetch, Python, Swift or Go.', Visual: KeepVisual },
+  { src: 'iphone', area: 'a-iphone', title: 'Debug on iPhone', body: 'Capture on the phone through a local VPN, no Mac needed. Build it with Xcode.', Visual: IPhoneVisual },
+  { src: 'device', area: 'a-device', title: 'Local and private', body: 'No account, server or analytics. The CA key never leaves your device.', Visual: DeviceVisual },
 ]
 
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
@@ -143,8 +143,8 @@ export function Features() {
   return (
     <section className="features" ref={section}>
       <header className="features-head">
-        <h2>Everything a request has to say.</h2>
-        <p>Weaver reads HTTP and HTTPS from the apps on your Mac and iPhone, decodes it, and lets you change it on the way through.</p>
+        <h2>Debugging tools, no paywall.</h2>
+        <p>Breakpoints, Map Local, gRPC and MCP are all in the free download, with no account to create.</p>
       </header>
       <div className="feature-grid">
         {features.map((f, i) => (
